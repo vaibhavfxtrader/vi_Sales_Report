@@ -96,6 +96,14 @@
         <article class="stat-card"><span class="stat-label">Outstanding on these sales</span><strong id="payments-outstanding">$0.00</strong><span class="stat-note">Current balance for these sales</span></article>
         <article class="stat-card"><span class="stat-label">Collection rate</span><strong id="payments-collection-rate">0%</strong><span class="stat-note">Collected against selected-month sales</span></article>
       </div>
+      <div class="content-card monthly-collection-card">
+        <div class="card-heading">
+          <div><h3>Monthly collection</h3><p id="monthly-collection-summary">All receipts grouped by payment date; use the client filter to view one client.</p></div>
+          <strong class="card-total" id="monthly-collection-total">$0.00</strong>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Month received</th><th>Receipts</th><th class="numeric">Collected</th></tr></thead><tbody id="monthly-collection-table"></tbody></table></div>
+        <p class="empty-state" id="monthly-collection-empty">No payments recorded for this selection.</p>
+      </div>
       <div class="content-card">
         <div class="card-heading"><div><h3>Payment history</h3><p>Each receipt is listed separately.</p></div><button class="button button-outline" id="export-payments" type="button">Download Excel-compatible report</button></div>
         <div class="table-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Description</th><th class="numeric">Received</th><th>Notes</th><th></th></tr></thead><tbody id="payments-table"></tbody></table></div>
@@ -191,6 +199,6 @@
       <div class="dialog-actions"><button class="button button-outline" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save client</button></div>
     </form>
   </dialog>
-  <script src="app.js?v=reports-payments-v1"></script>
+  <script src="app.js?v=monthly-collections-v1"></script>
 </body>
 </html>

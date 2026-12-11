@@ -15,7 +15,7 @@ Keep `index.html`, `styles.css`, and `app.js` together in one folder, then open 
 1. Choose the currency from the top bar.
 2. Add clients, including any contact details you want to keep.
 3. Record each sale with its date, description, amount, and amount received.
-4. Open **Payments**, select a month and optionally a client to compare monthly sales, payments received, outstanding balance, and collection rate.
+4. Open **Payments** to compare monthly sales, payments received, outstanding balance, and collection rate. The **Monthly collection** table groups receipts by payment month across all months; select a client to see that client's totals. Receipts without a recorded date appear separately.
 5. Use **Download Excel-compatible report** to export a client statement with monthly totals and sale/payment details. The CSV file opens in Excel.
 6. Choose a month and optional client filter under Reports. The report lists payments by receipt date separately from sales dated in that month; **Download CSV report** exports both sections and their totals.
 7. Use **Export all data** regularly to keep an external copy of your client, sales, and payment records.

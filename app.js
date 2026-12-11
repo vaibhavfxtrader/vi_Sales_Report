@@ -174,6 +174,7 @@
     var month = document.getElementById("payments-month").value;
     var clientId = document.getElementById("payments-client-filter").value;
     var payments = filteredPayments(month, clientId);
+    renderMonthlyCollections(clientId);
     var sales = filteredSales(month, clientId);
     var salesTotal = total(sales, "amount");
     var receivedAgainstSales = total(sales, "received");
@@ -194,6 +195,34 @@
         escapeHtml(payment.id) + '" type="button">Delete</button></td></tr>';
     }).join("");
     showEmpty("payments-empty", payments.length === 0);
+  }
+
+  function renderMonthlyCollections(clientId) {
+    var payments = filteredPayments("", clientId);
+    var collections = {};
+    var collectionTotal = 0;
+    payments.forEach(function (payment) {
+      var month = payment.date && /^\d{4}-\d{2}/.test(payment.date) ? payment.date.slice(0, 7) : "";
+      if (!collections[month]) collections[month] = { count: 0, amount: 0 };
+      collections[month].count += 1;
+      collections[month].amount += Number(payment.amount) || 0;
+      collectionTotal += Number(payment.amount) || 0;
+    });
+    var months = Object.keys(collections).sort(function (a, b) {
+      if (!a) return 1;
+      if (!b) return -1;
+      return b.localeCompare(a);
+    });
+    document.getElementById("monthly-collection-summary").textContent =
+      "All receipts grouped by payment date" + (clientId ? " for " + clientName(clientId) : " for all clients") +
+      ". Receipts without a date are listed separately.";
+    document.getElementById("monthly-collection-total").textContent = money(collectionTotal);
+    document.getElementById("monthly-collection-table").innerHTML = months.map(function (month) {
+      var collection = collections[month];
+      return "<tr><td>" + (month ? escapeHtml(month) : "Date not recorded") + "</td><td>" + collection.count +
+        '</td><td class="numeric">' + money(collection.amount) + "</td></tr>";
+    }).join("");
+    showEmpty("monthly-collection-empty", months.length === 0);
   }
 
   function renderClients() {
