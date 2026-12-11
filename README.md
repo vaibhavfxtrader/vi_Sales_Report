@@ -19,3 +19,7 @@ Keep `index.html`, `styles.css`, and `app.js` together in one folder, then open 
 5. Use **Export all data** regularly to keep an external copy of your client and sales records.
 
 Data is saved in browser storage on the device and browser where you use the app. It is not automatically synchronized or backed up. Export your data before changing or clearing the browser.
+
+## Android APK
+
+The Android APK is built by the **Build Android APK** GitHub Actions workflow. Open the repository's Actions tab, select the latest successful run, and download the `MonthlySalesManager-Android-APK` artifact. Install the downloaded APK on Android; you may need to allow installs from your browser or file manager. This APK is for Android only, not iPhone or iPad.

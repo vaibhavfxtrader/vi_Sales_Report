@@ -208,6 +208,10 @@
 
   function downloadCsv(filename, rows) {
     var csv = "\ufeff" + rows.map(function (row) { return row.map(csvCell).join(","); }).join("\r\n");
+    if (window.AndroidSalesBridge && typeof window.AndroidSalesBridge.saveCsv === "function") {
+      window.AndroidSalesBridge.saveCsv(filename, csv);
+      return;
+    }
     var url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     var link = document.createElement("a");
     link.href = url;
