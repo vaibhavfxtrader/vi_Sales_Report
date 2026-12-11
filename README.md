@@ -15,10 +15,12 @@ Keep `index.html`, `styles.css`, and `app.js` together in one folder, then open 
 1. Choose the currency from the top bar.
 2. Add clients, including any contact details you want to keep.
 3. Record each sale with its date, description, amount, and amount received.
-4. Choose a month and optional client filter under Reports. Use **Download CSV report** to save a spreadsheet-friendly report.
-5. Use **Export all data** regularly to keep an external copy of your client and sales records.
+4. Open **Payments** to record later or partial payments against outstanding sales and review receipts by month or client.
+5. Choose a month and optional client filter under Reports. Use **Download CSV report** to save a spreadsheet-friendly report.
+6. Use **Export all data** regularly to keep an external copy of your client, sales, and payment records.
 
 Data is saved in browser storage on the device and browser where you use the app. It is not automatically synchronized or backed up. Export your data before changing or clearing the browser.
+Payments recorded before the Payments section was added remain in sales totals; because their receipt dates were not stored, the history lists them as date unavailable.
 
 ## Android APK
 
