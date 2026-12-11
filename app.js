@@ -217,11 +217,29 @@
 
   function renderReport() {
     fillClientSelect(document.getElementById("report-client-filter"), true);
-    var sales = filteredSales(document.getElementById("report-month").value, document.getElementById("report-client-filter").value);
+    var month = document.getElementById("report-month").value;
+    var clientId = document.getElementById("report-client-filter").value;
+    var sales = filteredSales(month, clientId);
+    var payments = filteredPayments(month, clientId);
     document.getElementById("report-total").textContent = money(total(sales, "amount"));
     document.getElementById("report-paid").textContent = money(total(sales, "received"));
     document.getElementById("report-outstanding").textContent = money(outstanding(sales));
     document.getElementById("report-count").textContent = sales.length;
+    var periodName = month || "all months";
+    var clientNameText = clientId ? " for " + clientName(clientId) : " for all clients";
+    document.getElementById("report-payment-total").textContent = money(payments.reduce(function (sum, payment) {
+      return sum + (Number(payment.amount) || 0);
+    }, 0));
+    document.getElementById("report-payment-summary").textContent = payments.length + (payments.length === 1 ? " payment received" : " payments received") +
+      " in " + periodName + clientNameText;
+    document.getElementById("report-payments-table").innerHTML = payments.map(function (payment) {
+      var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
+      return "<tr><td>" + (payment.date ? escapeHtml(payment.date) : "Date not recorded") + "</td><td>" +
+        escapeHtml(sale ? clientName(sale.clientId) : "Deleted client") + "</td><td>" +
+        escapeHtml(sale ? sale.description : "Deleted sale") + '</td><td class="numeric">' + money(payment.amount) +
+        "</td><td>" + escapeHtml(payment.notes || "") + "</td></tr>";
+    }).join("");
+    showEmpty("report-payments-empty", payments.length === 0);
     var grouped = {};
     sales.forEach(function (sale) {
       if (!grouped[sale.clientId]) grouped[sale.clientId] = { sales: [], received: 0 };
@@ -319,12 +337,25 @@
   }
 
   function reportRows() {
-    var sales = filteredSales(document.getElementById("report-month").value, document.getElementById("report-client-filter").value);
+    var month = document.getElementById("report-month").value;
+    var clientId = document.getElementById("report-client-filter").value;
+    var sales = filteredSales(month, clientId);
+    var payments = filteredPayments(month, clientId);
     var rows = [["Date", "Client", "Description", "Status", "Sale amount", "Received", "Outstanding", "Notes"]];
     sales.forEach(function (sale) {
       rows.push([sale.date, clientName(sale.clientId), sale.description, statusLabel(sale.status), sale.amount, sale.received,
         Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
     });
+    rows.push([], ["Payments received (" + (month || "all months") + ")"], ["Payment date", "Client", "Description", "Status", "Sale amount", "Amount received", "Current outstanding", "Notes"]);
+    var paymentTotal = 0;
+    payments.forEach(function (payment) {
+      var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
+      paymentTotal += Number(payment.amount) || 0;
+      rows.push([payment.date || "Date not recorded", sale ? clientName(sale.clientId) : "Deleted client",
+        sale ? sale.description : "Deleted sale", "", "", payment.amount,
+        sale ? Math.max(0, Number(sale.amount) - Number(sale.received)) : "", payment.notes || ""]);
+    });
+    rows.push(["", "", "", "", "", "Total payments received", paymentTotal, ""]);
     return rows;
   }
 

@@ -115,7 +115,7 @@
 
     <section class="view" id="reports-view">
       <div class="page-heading">
-        <div><p class="eyebrow">SALES PERFORMANCE</p><h2>Reports</h2><p class="page-subtitle">Review monthly totals and client-by-client performance.</p></div>
+        <div><p class="eyebrow">SALES PERFORMANCE</p><h2>Reports</h2><p class="page-subtitle">Review monthly sales, payments received, and client-by-client performance.</p></div>
         <button class="button button-primary" id="export-report" type="button">Download CSV report</button>
       </div>
       <div class="toolbar">
@@ -124,9 +124,17 @@
       </div>
       <div class="stats-grid report-stats">
         <article class="stat-card"><span class="stat-label">Total sales</span><strong id="report-total">$0.00</strong></article>
-        <article class="stat-card"><span class="stat-label">Received</span><strong id="report-paid">$0.00</strong></article>
+        <article class="stat-card"><span class="stat-label">Received on these sales</span><strong id="report-paid">$0.00</strong></article>
         <article class="stat-card"><span class="stat-label">Outstanding</span><strong id="report-outstanding">$0.00</strong></article>
         <article class="stat-card"><span class="stat-label">Transactions</span><strong id="report-count">0</strong></article>
+      </div>
+      <div class="content-card report-payment-card">
+        <div class="card-heading">
+          <div><h3>Payments received</h3><p id="report-payment-summary">Receipts dated in the selected month and client</p></div>
+          <strong class="card-total" id="report-payment-total">$0.00</strong>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Payment date</th><th>Client</th><th>Description</th><th class="numeric">Received</th><th>Notes</th></tr></thead><tbody id="report-payments-table"></tbody></table></div>
+        <p class="empty-state" id="report-payments-empty">No payments received for this selection.</p>
       </div>
       <div class="content-card">
         <div class="card-heading"><div><h3>Client breakdown</h3><p>Sales totals for the selected month</p></div></div>
@@ -183,6 +191,6 @@
       <div class="dialog-actions"><button class="button button-outline" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save client</button></div>
     </form>
   </dialog>
-  <script src="app.js?v=payments-report-v2"></script>
+  <script src="app.js?v=reports-payments-v1"></script>
 </body>
 </html>
