@@ -1,0 +1,17 @@
+# Monthly Sales Manager
+
+A tablet-friendly sales and client tracker that runs in a modern browser. It works offline after the app files are available on the device.
+
+## Run it
+
+Keep `index.html`, `styles.css`, and `app.js` together in one folder, then open `index.html` in Chrome, Edge, or another modern browser. On a tablet, copy the folder to the device and open the page with a browser that permits local web pages. If the tablet browser blocks local pages, serve the folder from a trusted web host and open its HTTPS address.
+
+## Use it
+
+1. Choose the currency from the top bar.
+2. Add clients, including any contact details you want to keep.
+3. Record each sale with its date, description, amount, and amount received.
+4. Choose a month and optional client filter under Reports. Use **Download CSV report** to save a spreadsheet-friendly report.
+5. Use **Export all data** regularly to keep an external copy of your client and sales records.
+
+Data is saved in browser storage on the device and browser where you use the app. It is not automatically synchronized or backed up. Export your data before changing or clearing the browser.

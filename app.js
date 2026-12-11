@@ -1,0 +1,360 @@
+(function () {
+  "use strict";
+
+  var STORAGE_KEY = "monthly-sales-manager-v1";
+  var state = loadState();
+  var today = new Date();
+  var currentMonth = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0");
+
+  function loadState() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      return {
+        clients: Array.isArray(saved.clients) ? saved.clients : [],
+        sales: Array.isArray(saved.sales) ? saved.sales : []
+      };
+    } catch (error) {
+      console.error("Could not read saved sales data.", error);
+      return { clients: [], sales: [] };
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      document.getElementById("save-status").textContent = "Saved on this device";
+    } catch (error) {
+      document.getElementById("save-status").textContent = "Could not save data";
+      console.error("Could not save sales data.", error);
+      alert("Your changes could not be saved on this device. Please export your data and check available storage.");
+    }
+  }
+
+  function money(value) {
+    var currency = document.getElementById("currency-select").value;
+    try {
+      return new Intl.NumberFormat(undefined, { style: "currency", currency: currency }).format(Number(value) || 0);
+    } catch (error) {
+      return currency + " " + (Number(value) || 0).toFixed(2);
+    }
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (char) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char];
+    });
+  }
+
+  function clientName(id) {
+    var client = state.clients.find(function (item) { return item.id === id; });
+    return client ? client.name : "Deleted client";
+  }
+
+  function statusLabel(status) {
+    return status === "paid" ? "Paid" : status === "partial" ? "Partly paid" : "Unpaid";
+  }
+
+  function statusHtml(status) {
+    return '<span class="status status-' + escapeHtml(status) + '">' + statusLabel(status) + "</span>";
+  }
+
+  function filteredSales(month, clientId) {
+    return state.sales.filter(function (sale) {
+      return (!month || sale.date.slice(0, 7) === month) && (!clientId || sale.clientId === clientId);
+    }).sort(function (a, b) { return b.date.localeCompare(a.date) || b.createdAt - a.createdAt; });
+  }
+
+  function total(sales, key) {
+    return sales.reduce(function (sum, sale) { return sum + (Number(sale[key]) || 0); }, 0);
+  }
+
+  function outstanding(sales) {
+    return sales.reduce(function (sum, sale) {
+      return sum + Math.max(0, Number(sale.amount) - Number(sale.received));
+    }, 0);
+  }
+
+  function showEmpty(id, visible) {
+    document.getElementById(id).classList.toggle("visible", visible);
+  }
+
+  function fillClientSelect(select, includeAll) {
+    var selected = select.value;
+    select.innerHTML = includeAll ? '<option value="">All clients</option>' : '<option value="">Choose a client</option>';
+    state.clients.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (client) {
+      var option = document.createElement("option");
+      option.value = client.id;
+      option.textContent = client.name;
+      select.appendChild(option);
+    });
+    if (state.clients.some(function (client) { return client.id === selected; })) select.value = selected;
+  }
+
+  function renderOverview() {
+    var month = document.getElementById("overview-month").value;
+    var sales = filteredSales(month, "");
+    document.getElementById("overview-total").textContent = money(total(sales, "amount"));
+    document.getElementById("overview-paid").textContent = money(total(sales, "received"));
+    document.getElementById("overview-outstanding").textContent = money(outstanding(sales));
+    document.getElementById("overview-count").textContent = sales.length + (sales.length === 1 ? " sale" : " sales");
+    document.getElementById("overview-clients").textContent = state.clients.length;
+    var recent = sales.slice(0, 6);
+    document.getElementById("recent-sales").innerHTML = recent.map(function (sale) {
+      return "<tr><td>" + escapeHtml(sale.date) + "</td><td>" + escapeHtml(clientName(sale.clientId)) + "</td><td>" +
+        escapeHtml(sale.description) + "</td><td>" + statusHtml(sale.status) + '</td><td class="numeric">' + money(sale.amount) + "</td></tr>";
+    }).join("");
+    showEmpty("recent-empty", recent.length === 0);
+  }
+
+  function renderSales() {
+    fillClientSelect(document.getElementById("sales-client-filter"), true);
+    var sales = filteredSales(document.getElementById("sales-month").value, document.getElementById("sales-client-filter").value);
+    document.getElementById("sales-table").innerHTML = sales.map(function (sale) {
+      return "<tr><td>" + escapeHtml(sale.date) + "</td><td>" + escapeHtml(clientName(sale.clientId)) + "</td><td>" +
+        escapeHtml(sale.description) + "</td><td>" + statusHtml(sale.status) + '</td><td class="numeric">' + money(sale.amount) +
+        '</td><td><button class="row-action danger" data-delete-sale="' + escapeHtml(sale.id) + '" type="button">Delete</button></td></tr>';
+    }).join("");
+    showEmpty("sales-empty", sales.length === 0);
+  }
+
+  function renderClients() {
+    var query = document.getElementById("client-search").value.trim().toLowerCase();
+    var clients = state.clients.filter(function (client) {
+      return [client.name, client.phone, client.email].join(" ").toLowerCase().includes(query);
+    }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    document.getElementById("client-list").innerHTML = clients.map(function (client) {
+      var clientSales = state.sales.filter(function (sale) { return sale.clientId === client.id; });
+      return '<article class="client-card"><h3>' + escapeHtml(client.name) + "</h3>" +
+        (client.phone ? "<p>" + escapeHtml(client.phone) + "</p>" : "") +
+        (client.email ? "<p>" + escapeHtml(client.email) + "</p>" : "") +
+        (client.address ? "<p>" + escapeHtml(client.address) + "</p>" : "") +
+        '<p class="client-total">' + clientSales.length + (clientSales.length === 1 ? " sale · " : " sales · ") + money(total(clientSales, "amount")) + "</p>" +
+        '<div class="client-actions"><button class="row-action" data-edit-client="' + escapeHtml(client.id) + '" type="button">Edit details</button>' +
+        '<button class="row-action danger" data-delete-client="' + escapeHtml(client.id) + '" type="button">Delete</button></div></article>';
+    }).join("");
+    showEmpty("clients-empty", clients.length === 0);
+    fillClientSelect(document.getElementById("sale-client"), false);
+  }
+
+  function renderReport() {
+    fillClientSelect(document.getElementById("report-client-filter"), true);
+    var sales = filteredSales(document.getElementById("report-month").value, document.getElementById("report-client-filter").value);
+    document.getElementById("report-total").textContent = money(total(sales, "amount"));
+    document.getElementById("report-paid").textContent = money(total(sales, "received"));
+    document.getElementById("report-outstanding").textContent = money(outstanding(sales));
+    document.getElementById("report-count").textContent = sales.length;
+    var grouped = {};
+    sales.forEach(function (sale) {
+      if (!grouped[sale.clientId]) grouped[sale.clientId] = { sales: [], received: 0 };
+      grouped[sale.clientId].sales.push(sale);
+      grouped[sale.clientId].received += Number(sale.received) || 0;
+    });
+    var rows = Object.keys(grouped).map(function (id) {
+      var group = grouped[id];
+      return { name: clientName(id), count: group.sales.length, amount: total(group.sales, "amount"), received: group.received, outstanding: outstanding(group.sales) };
+    }).sort(function (a, b) { return b.amount - a.amount; });
+    document.getElementById("report-table").innerHTML = rows.map(function (row) {
+      return "<tr><td>" + escapeHtml(row.name) + "</td><td>" + row.count + '</td><td class="numeric">' + money(row.amount) +
+        '</td><td class="numeric">' + money(row.received) + '</td><td class="numeric">' + money(row.outstanding) + "</td></tr>";
+    }).join("");
+    showEmpty("report-empty", rows.length === 0);
+  }
+
+  function renderAll() {
+    renderOverview();
+    renderSales();
+    renderClients();
+    renderReport();
+  }
+
+  function openSaleDialog() {
+    if (!state.clients.length) {
+      alert("Add a client first, then you can record a sale.");
+      openView("clients");
+      openClientDialog();
+      return;
+    }
+    document.getElementById("sale-form").reset();
+    document.getElementById("sale-date").value = today.toISOString().slice(0, 10);
+    document.getElementById("sale-received").value = "0.00";
+    document.getElementById("sale-error").textContent = "";
+    fillClientSelect(document.getElementById("sale-client"), false);
+    document.getElementById("sale-dialog").showModal();
+  }
+
+  function openClientDialog(client) {
+    document.getElementById("client-form").reset();
+    document.getElementById("client-id").value = client ? client.id : "";
+    document.getElementById("client-dialog-title").textContent = client ? "Edit client" : "Add a client";
+    if (client) {
+      document.getElementById("client-name").value = client.name || "";
+      document.getElementById("client-phone").value = client.phone || "";
+      document.getElementById("client-email").value = client.email || "";
+      document.getElementById("client-address").value = client.address || "";
+      document.getElementById("client-notes").value = client.notes || "";
+    }
+    document.getElementById("client-dialog").showModal();
+  }
+
+  function openView(name) {
+    document.querySelectorAll(".tab").forEach(function (tab) { tab.classList.toggle("active", tab.dataset.view === name); });
+    document.querySelectorAll(".view").forEach(function (view) { view.classList.toggle("active", view.id === name + "-view"); });
+    if (name === "reports") renderReport();
+  }
+
+  function csvCell(value) {
+    return '"' + String(value == null ? "" : value).replace(/"/g, '""') + '"';
+  }
+
+  function downloadCsv(filename, rows) {
+    var csv = "\ufeff" + rows.map(function (row) { return row.map(csvCell).join(","); }).join("\r\n");
+    var url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function reportRows() {
+    var sales = filteredSales(document.getElementById("report-month").value, document.getElementById("report-client-filter").value);
+    var rows = [["Date", "Client", "Description", "Status", "Sale amount", "Received", "Outstanding", "Notes"]];
+    sales.forEach(function (sale) {
+      rows.push([sale.date, clientName(sale.clientId), sale.description, statusLabel(sale.status), sale.amount, sale.received,
+        Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
+    });
+    return rows;
+  }
+
+  document.querySelectorAll(".tab").forEach(function (tab) {
+    tab.addEventListener("click", function () { openView(tab.dataset.view); });
+  });
+  document.querySelectorAll("[data-go]").forEach(function (button) {
+    button.addEventListener("click", function () { openView(button.dataset.go); });
+  });
+  document.querySelectorAll("[data-open-sale]").forEach(function (button) {
+    button.addEventListener("click", openSaleDialog);
+  });
+  document.querySelectorAll("[data-close-dialog]").forEach(function (button) {
+    button.addEventListener("click", function () { button.closest("dialog").close(); });
+  });
+  document.getElementById("add-client").addEventListener("click", function () { openClientDialog(); });
+  document.getElementById("overview-month").addEventListener("change", renderOverview);
+  document.getElementById("sales-month").addEventListener("change", renderSales);
+  document.getElementById("sales-client-filter").addEventListener("change", renderSales);
+  document.getElementById("report-month").addEventListener("change", renderReport);
+  document.getElementById("report-client-filter").addEventListener("change", renderReport);
+  document.getElementById("client-search").addEventListener("input", renderClients);
+  document.getElementById("clear-sales-filters").addEventListener("click", function () {
+    document.getElementById("sales-month").value = "";
+    document.getElementById("sales-client-filter").value = "";
+    renderSales();
+  });
+  document.getElementById("sale-status").addEventListener("change", function (event) {
+    var amount = Number(document.getElementById("sale-amount").value) || 0;
+    if (event.target.value === "paid" && amount) document.getElementById("sale-received").value = amount.toFixed(2);
+    if (event.target.value === "unpaid") document.getElementById("sale-received").value = "0.00";
+  });
+  document.getElementById("sale-amount").addEventListener("input", function () {
+    if (document.getElementById("sale-status").value === "paid") document.getElementById("sale-received").value = (Number(this.value) || 0).toFixed(2);
+  });
+  document.getElementById("sale-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var amount = Number(document.getElementById("sale-amount").value);
+    var received = Number(document.getElementById("sale-received").value);
+    var error = document.getElementById("sale-error");
+    if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(received) || received < 0 || received > amount) {
+      error.textContent = "Enter a sale amount greater than zero and a received amount between zero and the sale amount.";
+      return;
+    }
+    var status = received >= amount ? "paid" : received > 0 ? "partial" : "unpaid";
+    state.sales.push({
+      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(),
+      clientId: document.getElementById("sale-client").value,
+      date: document.getElementById("sale-date").value,
+      amount: amount,
+      received: received,
+      status: status,
+      description: document.getElementById("sale-description").value.trim(),
+      notes: document.getElementById("sale-notes").value.trim(),
+      createdAt: Date.now()
+    });
+    saveState();
+    renderAll();
+    document.getElementById("sale-dialog").close();
+  });
+  document.getElementById("client-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var id = document.getElementById("client-id").value;
+    var client = {
+      id: id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
+      name: document.getElementById("client-name").value.trim(),
+      phone: document.getElementById("client-phone").value.trim(),
+      email: document.getElementById("client-email").value.trim(),
+      address: document.getElementById("client-address").value.trim(),
+      notes: document.getElementById("client-notes").value.trim()
+    };
+    if (id) {
+      state.clients = state.clients.map(function (item) { return item.id === id ? client : item; });
+    } else {
+      state.clients.push(client);
+    }
+    saveState();
+    renderAll();
+    document.getElementById("client-dialog").close();
+  });
+  document.addEventListener("click", function (event) {
+    var deleteSale = event.target.closest("[data-delete-sale]");
+    if (deleteSale && confirm("Delete this sale? This cannot be undone.")) {
+      state.sales = state.sales.filter(function (sale) { return sale.id !== deleteSale.dataset.deleteSale; });
+      saveState();
+      renderAll();
+      return;
+    }
+    var editClient = event.target.closest("[data-edit-client]");
+    if (editClient) {
+      openClientDialog(state.clients.find(function (client) { return client.id === editClient.dataset.editClient; }));
+      return;
+    }
+    var deleteClient = event.target.closest("[data-delete-client]");
+    if (deleteClient) {
+      var client = state.clients.find(function (item) { return item.id === deleteClient.dataset.deleteClient; });
+      var hasSales = state.sales.some(function (sale) { return sale.clientId === deleteClient.dataset.deleteClient; });
+      var message = hasSales ? "This client has sales. Delete the client and all of their sales?" : "Delete this client?";
+      if (client && confirm(message + " This cannot be undone.")) {
+        state.clients = state.clients.filter(function (item) { return item.id !== client.id; });
+        if (hasSales) state.sales = state.sales.filter(function (sale) { return sale.clientId !== client.id; });
+        saveState();
+        renderAll();
+      }
+    }
+  });
+  document.getElementById("export-report").addEventListener("click", function () {
+    var month = document.getElementById("report-month").value || "all-months";
+    downloadCsv("sales-report-" + month + ".csv", reportRows());
+  });
+  document.getElementById("export-all").addEventListener("click", function () {
+    var rows = [["Record type", "ID", "Client", "Date", "Name or description", "Phone", "Email", "Address", "Status", "Amount", "Received", "Outstanding", "Notes"]];
+    state.clients.forEach(function (client) {
+      rows.push(["Client", client.id, client.name, "", "", client.phone, client.email, client.address, "", "", "", "", client.notes]);
+    });
+    state.sales.forEach(function (sale) {
+      rows.push(["Sale", sale.id, clientName(sale.clientId), sale.date, sale.description, "", "", "", statusLabel(sale.status),
+        sale.amount, sale.received, Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
+    });
+    downloadCsv("sales-data-backup.csv", rows);
+  });
+  document.getElementById("currency-select").addEventListener("change", function () {
+    localStorage.setItem("monthly-sales-currency", this.value);
+    renderAll();
+  });
+
+  var savedCurrency = localStorage.getItem("monthly-sales-currency");
+  if (savedCurrency && Array.from(document.getElementById("currency-select").options).some(function (option) { return option.value === savedCurrency; })) {
+    document.getElementById("currency-select").value = savedCurrency;
+  }
+  ["overview-month", "sales-month", "report-month"].forEach(function (id) { document.getElementById(id).value = currentMonth; });
+  renderAll();
+}());

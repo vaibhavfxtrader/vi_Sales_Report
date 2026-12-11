@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172b4d">
+  <title>Monthly Sales Manager</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">S</div>
+      <div>
+        <h1>Sales Manager</h1>
+        <p>Monthly sales and client reports</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <label class="currency-picker">Currency
+        <select id="currency-select" aria-label="Currency">
+          <option value="USD">USD $</option>
+          <option value="INR">INR ₹</option>
+          <option value="EUR">EUR €</option>
+          <option value="GBP">GBP £</option>
+          <option value="CAD">CAD $</option>
+          <option value="AUD">AUD $</option>
+        </select>
+      </label>
+      <span class="save-status" id="save-status" role="status">Saved on this device</span>
+      <button class="button button-light" id="export-all" type="button">Export all data</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <nav class="tabs" aria-label="Main navigation">
+      <button class="tab active" data-view="overview" type="button">Overview</button>
+      <button class="tab" data-view="sales" type="button">Sales</button>
+      <button class="tab" data-view="clients" type="button">Clients</button>
+      <button class="tab" data-view="reports" type="button">Reports</button>
+    </nav>
+
+    <section class="view active" id="overview-view">
+      <div class="page-heading">
+        <div><p class="eyebrow">YOUR BUSINESS AT A GLANCE</p><h2>Overview</h2></div>
+        <button class="button button-primary" data-open-sale type="button">＋ Record a sale</button>
+      </div>
+      <div class="toolbar">
+        <label class="field compact-field">Month
+          <input id="overview-month" type="month">
+        </label>
+      </div>
+      <div class="stats-grid">
+        <article class="stat-card"><span class="stat-label">Sales this month</span><strong id="overview-total">$0.00</strong><span class="stat-note" id="overview-count">0 sales</span></article>
+        <article class="stat-card"><span class="stat-label">Payments received</span><strong id="overview-paid">$0.00</strong><span class="stat-note">Recorded as paid</span></article>
+        <article class="stat-card"><span class="stat-label">Outstanding</span><strong id="overview-outstanding">$0.00</strong><span class="stat-note">Unpaid or partly paid</span></article>
+        <article class="stat-card"><span class="stat-label">Active clients</span><strong id="overview-clients">0</strong><span class="stat-note">In your client list</span></article>
+      </div>
+      <div class="content-card">
+        <div class="card-heading"><div><h3>Recent sales</h3><p>Your latest recorded transactions</p></div><button class="button button-outline" data-go="sales" type="button">View all sales</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Description</th><th>Payment</th><th class="numeric">Amount</th></tr></thead><tbody id="recent-sales"></tbody></table></div>
+        <p class="empty-state" id="recent-empty">No sales recorded yet. Add your first sale to get started.</p>
+      </div>
+    </section>
+
+    <section class="view" id="sales-view">
+      <div class="page-heading">
+        <div><p class="eyebrow">TRANSACTIONS</p><h2>Sales</h2><p class="page-subtitle">Record and review sales for all your clients.</p></div>
+        <button class="button button-primary" data-open-sale type="button">＋ Record a sale</button>
+      </div>
+      <div class="toolbar">
+        <label class="field">Month<input id="sales-month" type="month"></label>
+        <label class="field">Client<select id="sales-client-filter"><option value="">All clients</option></select></label>
+        <button class="button button-outline" id="clear-sales-filters" type="button">Clear filters</button>
+      </div>
+      <div class="content-card">
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Description</th><th>Payment</th><th class="numeric">Amount</th><th></th></tr></thead><tbody id="sales-table"></tbody></table></div>
+        <p class="empty-state" id="sales-empty">No sales match these filters.</p>
+      </div>
+    </section>
+
+    <section class="view" id="clients-view">
+      <div class="page-heading">
+        <div><p class="eyebrow">CUSTOMER DIRECTORY</p><h2>Clients</h2><p class="page-subtitle">Keep client details together and see their sales history.</p></div>
+        <button class="button button-primary" id="add-client" type="button">＋ Add a client</button>
+      </div>
+      <div class="toolbar"><label class="field search-field">Search clients<input id="client-search" type="search" placeholder="Name, phone, or email"></label></div>
+      <div class="client-grid" id="client-list"></div>
+      <p class="empty-state" id="clients-empty">No clients yet. Add a client before recording their first sale.</p>
+    </section>
+
+    <section class="view" id="reports-view">
+      <div class="page-heading">
+        <div><p class="eyebrow">SALES PERFORMANCE</p><h2>Reports</h2><p class="page-subtitle">Review monthly totals and client-by-client performance.</p></div>
+        <button class="button button-primary" id="export-report" type="button">Download CSV report</button>
+      </div>
+      <div class="toolbar">
+        <label class="field">Report month<input id="report-month" type="month"></label>
+        <label class="field">Client<select id="report-client-filter"><option value="">All clients</option></select></label>
+      </div>
+      <div class="stats-grid report-stats">
+        <article class="stat-card"><span class="stat-label">Total sales</span><strong id="report-total">$0.00</strong></article>
+        <article class="stat-card"><span class="stat-label">Received</span><strong id="report-paid">$0.00</strong></article>
+        <article class="stat-card"><span class="stat-label">Outstanding</span><strong id="report-outstanding">$0.00</strong></article>
+        <article class="stat-card"><span class="stat-label">Transactions</span><strong id="report-count">0</strong></article>
+      </div>
+      <div class="content-card">
+        <div class="card-heading"><div><h3>Client breakdown</h3><p>Sales totals for the selected month</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Client</th><th>Transactions</th><th class="numeric">Sales</th><th class="numeric">Received</th><th class="numeric">Outstanding</th></tr></thead><tbody id="report-table"></tbody></table></div>
+        <p class="empty-state" id="report-empty">No sales to report for this selection.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="sale-dialog">
+    <form id="sale-form" method="dialog">
+      <div class="dialog-heading"><div><p class="eyebrow">NEW TRANSACTION</p><h2>Record a sale</h2></div><button class="icon-button" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <label class="field">Client <select id="sale-client" required><option value="">Choose a client</option></select></label>
+      <div class="form-row">
+        <label class="field">Sale date<input id="sale-date" type="date" required></label>
+        <label class="field">Amount<input id="sale-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required></label>
+      </div>
+      <label class="field">Description <input id="sale-description" maxlength="120" placeholder="Product or service" required></label>
+      <div class="form-row">
+        <label class="field">Payment status<select id="sale-status"><option value="unpaid">Unpaid</option><option value="partial">Partly paid</option><option value="paid">Paid</option></select></label>
+        <label class="field">Amount received<input id="sale-received" type="number" min="0" step="0.01" inputmode="decimal" value="0.00" required></label>
+      </div>
+      <label class="field">Notes <textarea id="sale-notes" rows="2" maxlength="300" placeholder="Optional details"></textarea></label>
+      <p class="form-error" id="sale-error" role="alert"></p>
+      <div class="dialog-actions"><button class="button button-outline" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save sale</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="client-dialog">
+    <form id="client-form" method="dialog">
+      <div class="dialog-heading"><div><p class="eyebrow">CLIENT DIRECTORY</p><h2 id="client-dialog-title">Add a client</h2></div><button class="icon-button" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <input id="client-id" type="hidden">
+      <label class="field">Client or business name<input id="client-name" maxlength="100" required placeholder="e.g. Acme Supplies"></label>
+      <div class="form-row">
+        <label class="field">Phone<input id="client-phone" type="tel" maxlength="40" placeholder="Optional"></label>
+        <label class="field">Email<input id="client-email" type="email" maxlength="100" placeholder="Optional"></label>
+      </div>
+      <label class="field">Address<input id="client-address" maxlength="160" placeholder="Optional"></label>
+      <label class="field">Notes<textarea id="client-notes" rows="2" maxlength="300" placeholder="Optional details"></textarea></label>
+      <div class="dialog-actions"><button class="button button-outline" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save client</button></div>
+    </form>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>
