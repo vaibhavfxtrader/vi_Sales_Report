@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172b4d">
-  <title>Monthly Sales Manager</title>
+  <title>SALE OF VI</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true">S</div>
+      <div class="brand-mark" aria-hidden="true">VI</div>
       <div>
-        <h1>Sales Manager</h1>
+        <h1>SALE OF VI</h1>
         <p>Monthly sales and client reports</p>
       </div>
     </div>
@@ -82,22 +82,22 @@
 
     <section class="view" id="payments-view">
       <div class="page-heading">
-        <div><p class="eyebrow">PAYMENT TRACKING</p><h2>Payments received</h2><p class="page-subtitle">Record payments against outstanding sales and review receipt history.</p></div>
+        <div><p class="eyebrow">PAYMENT TRACKING</p><h2>Payments received</h2><p class="page-subtitle">Choose a month and client to compare sales, receipts, and balances.</p></div>
         <button class="button button-primary" id="add-payment" type="button">＋ Record a payment</button>
       </div>
       <div class="toolbar">
-        <label class="field">Payment month<input id="payments-month" type="month"></label>
-        <label class="field">Client<select id="payments-client-filter"><option value="">All clients</option></select></label>
+        <label class="field">Month<input id="payments-month" type="month"></label>
+        <label class="field">Specific client (optional)<select id="payments-client-filter"><option value="">All clients</option></select></label>
         <button class="button button-outline" id="clear-payment-filters" type="button">Clear filters</button>
       </div>
       <div class="stats-grid">
+        <article class="stat-card"><span class="stat-label">Sales in selected month</span><strong id="payments-sales-total">$0.00</strong><span class="stat-note">Based on sale date</span></article>
         <article class="stat-card"><span class="stat-label">Received in selected month</span><strong id="payments-total">$0.00</strong><span class="stat-note">Based on payment date</span></article>
-        <article class="stat-card"><span class="stat-label">Payment records</span><strong id="payments-count">0</strong><span class="stat-note">For this selection</span></article>
-        <article class="stat-card"><span class="stat-label">Outstanding balance</span><strong id="payments-outstanding">$0.00</strong><span class="stat-note">Across all sales</span></article>
-        <article class="stat-card"><span class="stat-label">Clients with payments</span><strong id="payments-clients">0</strong><span class="stat-note">For this selection</span></article>
+        <article class="stat-card"><span class="stat-label">Outstanding on these sales</span><strong id="payments-outstanding">$0.00</strong><span class="stat-note">Current balance for these sales</span></article>
+        <article class="stat-card"><span class="stat-label">Collection rate</span><strong id="payments-collection-rate">0%</strong><span class="stat-note">Collected against selected-month sales</span></article>
       </div>
       <div class="content-card">
-        <div class="card-heading"><div><h3>Payment history</h3><p>Each receipt is listed separately.</p></div><button class="button button-outline" id="export-payments" type="button">Download CSV</button></div>
+        <div class="card-heading"><div><h3>Payment history</h3><p>Each receipt is listed separately.</p></div><button class="button button-outline" id="export-payments" type="button">Download Excel-compatible report</button></div>
         <div class="table-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Description</th><th class="numeric">Received</th><th>Notes</th><th></th></tr></thead><tbody id="payments-table"></tbody></table></div>
         <p class="empty-state" id="payments-empty">No payments match these filters. Clear the month filter to see all payment history.</p>
       </div>
@@ -183,6 +183,6 @@
       <div class="dialog-actions"><button class="button button-outline" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save client</button></div>
     </form>
   </dialog>
-  <script src="app.js?v=2e1db9c"></script>
+  <script src="app.js?v=payments-report-v2"></script>
 </body>
 </html>

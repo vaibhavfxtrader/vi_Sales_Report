@@ -174,18 +174,17 @@
     var month = document.getElementById("payments-month").value;
     var clientId = document.getElementById("payments-client-filter").value;
     var payments = filteredPayments(month, clientId);
-    var paidClients = {};
-    payments.forEach(function (payment) {
-      var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
-      if (sale) paidClients[sale.clientId] = true;
-    });
-    var openSales = state.sales.filter(function (sale) { return !clientId || sale.clientId === clientId; });
+    var sales = filteredSales(month, clientId);
+    var salesTotal = total(sales, "amount");
+    var receivedAgainstSales = total(sales, "received");
+    document.getElementById("payments-sales-total").textContent = money(salesTotal);
     document.getElementById("payments-total").textContent = money(payments.reduce(function (sum, payment) {
       return sum + (Number(payment.amount) || 0);
     }, 0));
-    document.getElementById("payments-count").textContent = payments.length;
-    document.getElementById("payments-outstanding").textContent = money(outstanding(openSales));
-    document.getElementById("payments-clients").textContent = Object.keys(paidClients).length;
+    document.getElementById("payments-outstanding").textContent = money(outstanding(sales));
+    document.getElementById("payments-collection-rate").textContent = salesTotal > 0
+      ? (receivedAgainstSales / salesTotal * 100).toFixed(1) + "%"
+      : "—";
     document.getElementById("payments-table").innerHTML = payments.map(function (payment) {
       var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
       return "<tr><td>" + (payment.date ? escapeHtml(payment.date) : "Date not recorded") + "</td><td>" +
@@ -330,12 +329,35 @@
   }
 
   function paymentReportRows() {
-    var payments = filteredPayments(document.getElementById("payments-month").value, document.getElementById("payments-client-filter").value);
-    var rows = [["Date", "Client", "Description", "Amount received", "Notes"]];
+    var month = document.getElementById("payments-month").value;
+    var clientId = document.getElementById("payments-client-filter").value;
+    var sales = filteredSales(month, clientId);
+    var payments = filteredPayments(month, clientId);
+    var salesTotal = total(sales, "amount");
+    var receivedAgainstSales = total(sales, "received");
+    var paymentTotal = payments.reduce(function (sum, payment) { return sum + (Number(payment.amount) || 0); }, 0);
+    var rows = [
+      ["SALE OF VI - Monthly client statement"],
+      ["Client", clientId ? clientName(clientId) : "All clients"],
+      ["Month", month || "All months"],
+      [],
+      ["Summary", "Amount"],
+      ["Total sales (sale date in selected month)", salesTotal],
+      ["Payments received (payment date in selected month)", paymentTotal],
+      ["Outstanding on selected-month sales", outstanding(sales)],
+      ["Collection rate on selected-month sales", salesTotal > 0 ? (receivedAgainstSales / salesTotal * 100).toFixed(1) + "%" : "—"],
+      [],
+      ["Record type", "Date", "Client", "Description", "Sale amount", "Payment received", "Current outstanding", "Notes"]
+    ];
+    sales.forEach(function (sale) {
+      rows.push(["Sale", sale.date, clientName(sale.clientId), sale.description, sale.amount, "",
+        Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
+    });
     payments.forEach(function (payment) {
       var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
-      rows.push([payment.date || "Date not recorded", sale ? clientName(sale.clientId) : "Deleted client",
-        sale ? sale.description : "Deleted sale", payment.amount, payment.notes || ""]);
+      rows.push(["Payment", payment.date || "Date not recorded", sale ? clientName(sale.clientId) : "Deleted client",
+        sale ? sale.description : "Deleted sale", "", payment.amount,
+        sale ? Math.max(0, Number(sale.amount) - Number(sale.received)) : "", payment.notes || ""]);
     });
     return rows;
   }
@@ -516,7 +538,10 @@
   });
   document.getElementById("export-payments").addEventListener("click", function () {
     var month = document.getElementById("payments-month").value || "all-months";
-    downloadCsv("payments-received-" + month + ".csv", paymentReportRows());
+    var clientId = document.getElementById("payments-client-filter").value;
+    var client = state.clients.find(function (item) { return item.id === clientId; });
+    var clientSlug = client ? client.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "client" : "all-clients";
+    downloadCsv("sale-of-vi-monthly-statement-" + month + "-" + clientSlug + ".csv", paymentReportRows());
   });
   document.getElementById("payment-sale").addEventListener("change", updatePaymentAmountLimit);
   document.getElementById("export-all").addEventListener("click", function () {
