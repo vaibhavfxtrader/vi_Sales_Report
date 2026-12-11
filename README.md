@@ -2,6 +2,10 @@
 
 A tablet-friendly sales and client tracker that runs in a modern browser. It works offline after the app files are available on the device.
 
+## Live app
+
+Open [Monthly Sales Manager](https://vaibhavfxtrader.github.io/vi_Sales_Report/) on your phone, tablet, or computer. You can add it to your device's home screen from the browser menu. The app stores sales data in that browser on that device; it does not sync data between devices.
+
 ## Run it
 
 Keep `index.html`, `styles.css`, and `app.js` together in one folder, then open `index.html` in Chrome, Edge, or another modern browser. On a tablet, copy the folder to the device and open the page with a browser that permits local web pages. If the tablet browser blocks local pages, serve the folder from a trusted web host and open its HTTPS address.
