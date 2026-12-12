@@ -3,6 +3,18 @@
 
   var STORAGE_KEY = "monthly-sales-manager-v1";
   var state = loadState();
+  var initialLocalState = cloneAppData(state);
+  var sharedConfig = window.SALES_APP_CONFIG || {};
+  var sharedMode = Boolean(sharedConfig.supabaseUrl && sharedConfig.supabasePublishableKey);
+  var supabaseClient = null;
+  var currentUser = null;
+  var workspaceRole = "local";
+  var workspaceRevision = 0;
+  var cloudHydrated = false;
+  var pendingWrites = 0;
+  var migrationCandidate = null;
+  var passwordRecoveryPending = false;
+  var lastSyncedState = cloneAppData(state);
   var today = new Date();
   var currentMonth = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0");
 
@@ -36,15 +48,109 @@
     }
   }
 
+  function cloneAppData(data) {
+    return JSON.parse(JSON.stringify(data));
+  }
+
+  function normalizeAppData(data) {
+    return {
+      clients: Array.isArray(data && data.clients) ? data.clients : [],
+      sales: Array.isArray(data && data.sales) ? data.sales : [],
+      payments: Array.isArray(data && data.payments) ? data.payments : []
+    };
+  }
+
+  function hasRecords(data) {
+    return data.clients.length > 0 || data.sales.length > 0 || data.payments.length > 0;
+  }
+
+  function canEditData() {
+    return !sharedMode || workspaceRole === "owner" || workspaceRole === "editor";
+  }
+
+  function requireEditAccess() {
+    if (canEditData()) return true;
+    alert("This account is view-only. Ask the host for editor access.");
+    return false;
+  }
+
+  function setEditingEnabled(enabled) {
+    var selectors = [
+      ".editor-only",
+      "#sale-form button[type='submit']",
+      "#payment-form button[type='submit']",
+      "#client-collection-form button[type='submit']",
+      "#client-form button[type='submit']",
+      "#create-user-form button[type='submit']"
+    ];
+    document.querySelectorAll(selectors.join(",")).forEach(function (button) {
+      button.disabled = !enabled || !canEditData();
+    });
+  }
+
+  function setSaveStatus(message) {
+    document.getElementById("save-status").textContent = message;
+  }
+
   function saveState() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      document.getElementById("save-status").textContent = "Saved on this device";
+      if (!sharedMode) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (sharedMode && (!currentUser || !cloudHydrated)) {
+        setSaveStatus("Sign in to save shared changes");
+        return;
+      }
+      if (!sharedMode) {
+        setSaveStatus("Saved on this device");
+        return;
+      }
     } catch (error) {
-      document.getElementById("save-status").textContent = "Could not save data";
+      setSaveStatus("Could not save data");
       console.error("Could not save sales data.", error);
       alert("Your changes could not be saved on this device. Please export your data and check available storage.");
+      return;
     }
+    if (!canEditData()) {
+      setSaveStatus("View only");
+      return;
+    }
+    if (pendingWrites > 0) {
+      state = cloneAppData(lastSyncedState);
+      renderAll();
+      setSaveStatus("Wait for the current save to finish");
+      alert("A shared save is already in progress. Please wait before making another change.");
+      return;
+    }
+    var snapshot = cloneAppData(state);
+    var expectedRevision = workspaceRevision;
+    pendingWrites += 1;
+    setEditingEnabled(false);
+    setSaveStatus("Saving to shared workspace…");
+    supabaseClient.from("shared_workspace").update({
+      payload: snapshot,
+      revision: expectedRevision + 1,
+      updated_at: new Date().toISOString(),
+      updated_by: currentUser.id
+    }).eq("id", 1).eq("revision", expectedRevision).select("revision").maybeSingle().then(function (result) {
+      pendingWrites -= 1;
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error("Another user updated the shared data first.");
+      workspaceRevision = Number(result.data.revision);
+      lastSyncedState = cloneAppData(snapshot);
+      setEditingEnabled(true);
+      setSaveStatus("Saved to shared workspace");
+    }).catch(function (error) {
+      pendingWrites = 0;
+      setEditingEnabled(true);
+      console.error("Could not save the shared workspace.", error);
+      setSaveStatus("Shared save failed");
+      readSharedWorkspace().then(function (row) {
+        applySharedWorkspace(row);
+        alert("Your change was not saved to the shared workspace. The latest shared data has been loaded; please review it and try again.");
+      }).catch(function (refreshError) {
+        console.error("Could not reload the shared workspace.", refreshError);
+        alert("Your change was not saved, and the latest shared data could not be loaded. Check your connection before trying again.");
+      });
+    });
   }
 
   function money(value) {
@@ -232,9 +338,12 @@
     fillClientSelect(document.getElementById("sales-client-filter"), true);
     var sales = filteredSales(document.getElementById("sales-month").value, document.getElementById("sales-client-filter").value);
     document.getElementById("sales-table").innerHTML = sales.map(function (sale) {
+      var actions = canEditData()
+        ? '<td><button class="row-action danger editor-only" data-delete-sale="' + escapeHtml(sale.id) + '" type="button">Delete</button></td>'
+        : "<td></td>";
       return "<tr><td>" + escapeHtml(sale.date) + "</td><td>" + escapeHtml(clientName(sale.clientId)) + "</td><td>" +
         escapeHtml(sale.description) + "</td><td>" + statusHtml(sale.status) + '</td><td class="numeric">' + money(sale.amount) +
-        '</td><td><button class="row-action danger" data-delete-sale="' + escapeHtml(sale.id) + '" type="button">Delete</button></td></tr>';
+        "</td>" + actions + "</tr>";
     }).join("");
     showEmpty("sales-empty", sales.length === 0);
   }
@@ -258,11 +367,13 @@
       : "—";
     document.getElementById("payments-table").innerHTML = groupPayments(payments).map(function (group) {
       var clientId = group.sales.length ? group.sales[0].clientId : "";
+      var actionCell = canEditData()
+        ? '<td><button class="row-action danger editor-only" data-delete-payment="' + escapeHtml(group.id) + '" type="button">Delete</button></td>'
+        : "<td></td>";
       return "<tr><td>" + (group.date ? escapeHtml(group.date) : "Date not recorded") + "</td><td>" +
         escapeHtml(clientId ? clientName(clientId) : "Deleted client") + "</td><td>" +
         escapeHtml(paymentDescription(group)) + '</td><td class="numeric">' + money(group.amount) +
-        "</td><td>" + escapeHtml(group.notes) + '</td><td><button class="row-action danger" data-delete-payment="' +
-        escapeHtml(group.id) + '" type="button">Delete</button></td></tr>';
+        "</td><td>" + escapeHtml(group.notes) + "</td>" + actionCell + "</tr>";
     }).join("");
     showEmpty("payments-empty", payments.length === 0);
   }
@@ -311,8 +422,8 @@
         (client.email ? "<p>" + escapeHtml(client.email) + "</p>" : "") +
         (client.address ? "<p>" + escapeHtml(client.address) + "</p>" : "") +
         '<p class="client-total">' + clientSales.length + (clientSales.length === 1 ? " sale · " : " sales · ") + money(total(clientSales, "amount")) + "</p>" +
-        '<div class="client-actions"><button class="row-action" data-edit-client="' + escapeHtml(client.id) + '" type="button">Edit details</button>' +
-        '<button class="row-action danger" data-delete-client="' + escapeHtml(client.id) + '" type="button">Delete</button></div></article>';
+        (canEditData() ? '<div class="client-actions"><button class="row-action editor-only" data-edit-client="' + escapeHtml(client.id) + '" type="button">Edit details</button>' +
+        '<button class="row-action danger editor-only" data-delete-client="' + escapeHtml(client.id) + '" type="button">Delete</button></div>' : "") + "</article>";
     }).join("");
     showEmpty("clients-empty", clients.length === 0);
     fillClientSelect(document.getElementById("sale-client"), false);
@@ -365,7 +476,215 @@
     renderReport();
   }
 
+  function showAuthError(message) {
+    document.getElementById("auth-error").textContent = message || "";
+  }
+
+  function showLogin() {
+    if (migrationCandidate) initialLocalState = cloneAppData(migrationCandidate);
+    currentUser = null;
+    workspaceRole = "";
+    cloudHydrated = false;
+    migrationCandidate = null;
+    passwordRecoveryPending = false;
+    document.body.classList.remove("authenticated", "migration-pending");
+    delete document.body.dataset.role;
+    document.getElementById("auth-shell").hidden = false;
+    document.getElementById("migration-shell").hidden = true;
+    document.getElementById("login-form").hidden = false;
+    document.getElementById("request-password-reset").hidden = false;
+    document.getElementById("password-reset-form").hidden = true;
+    document.getElementById("sign-out").hidden = true;
+    document.getElementById("account-label").hidden = true;
+    showAuthError("");
+  }
+
+  function showPasswordRecovery() {
+    passwordRecoveryPending = true;
+    document.getElementById("auth-shell").hidden = false;
+    document.getElementById("migration-shell").hidden = true;
+    document.getElementById("login-form").hidden = true;
+    document.getElementById("request-password-reset").hidden = true;
+    document.getElementById("password-reset-form").hidden = false;
+    showAuthError("Choose a new password with at least 12 characters.");
+  }
+
+  function showWorkspaceApp() {
+    document.body.classList.add("authenticated");
+    document.body.classList.remove("migration-pending");
+    document.body.dataset.role = workspaceRole;
+    document.getElementById("auth-shell").hidden = true;
+    document.getElementById("migration-shell").hidden = true;
+    document.getElementById("sign-out").hidden = false;
+    document.getElementById("account-label").textContent = currentUser.email + " · " + workspaceRole;
+    document.getElementById("account-label").hidden = false;
+    document.getElementById("access-tab").hidden = workspaceRole !== "owner";
+    renderAll();
+    if (workspaceRole === "owner") loadMembers();
+  }
+
+  function showMigrationPrompt(localData) {
+    migrationCandidate = cloneAppData(localData);
+    document.body.classList.add("authenticated", "migration-pending");
+    document.body.dataset.role = workspaceRole;
+    document.getElementById("auth-shell").hidden = true;
+    document.getElementById("migration-shell").hidden = false;
+    document.getElementById("sign-out").hidden = false;
+    document.getElementById("account-label").textContent = currentUser.email + " · " + workspaceRole;
+    document.getElementById("account-label").hidden = false;
+    var count = localData.clients.length + " clients, " + localData.sales.length + " sales, and " +
+      localData.payments.length + " payments";
+    document.getElementById("migration-summary").textContent = "This device has " + count +
+      ". Choose whether to import it into the empty shared workspace.";
+    document.getElementById("migration-error").textContent = "";
+    var canInitialize = workspaceRole === "owner" || workspaceRole === "editor";
+    document.getElementById("import-local-data").hidden = !canInitialize;
+    document.getElementById("start-empty").hidden = !canInitialize;
+    if (!canInitialize) {
+      document.getElementById("migration-summary").textContent += " Ask the host to sign in and initialize the workspace.";
+    }
+  }
+
+  function readSharedWorkspace() {
+    return supabaseClient.from("shared_workspace")
+      .select("payload,revision")
+      .eq("id", 1)
+      .single()
+      .then(function (result) {
+        if (result.error) throw result.error;
+        return result.data;
+      });
+  }
+
+  function applySharedWorkspace(row) {
+    state = normalizeAppData(row.payload || {});
+    lastSyncedState = cloneAppData(state);
+    workspaceRevision = Number(row.revision) || 0;
+    cloudHydrated = true;
+    migrationCandidate = null;
+    localStorage.removeItem(STORAGE_KEY);
+    showWorkspaceApp();
+    setSaveStatus("Connected · shared workspace");
+  }
+
+  function loadSharedSession(user) {
+    currentUser = user;
+    showAuthError("");
+    return supabaseClient.from("workspace_members")
+      .select("role")
+      .eq("user_id", user.id)
+      .single()
+      .then(function (membershipResult) {
+        if (membershipResult.error) throw membershipResult.error;
+        if (!membershipResult.data || !["owner", "editor", "viewer"].includes(membershipResult.data.role)) {
+          throw new Error("This login has no workspace access. Ask the host to activate it.");
+        }
+        workspaceRole = membershipResult.data.role;
+        return readSharedWorkspace();
+      })
+      .then(function (row) {
+        var emptyWorkspace = !hasRecords(normalizeAppData(row.payload || {}));
+        if (Number(row.revision) === 0 && emptyWorkspace && hasRecords(initialLocalState)) {
+          workspaceRevision = 0;
+          showMigrationPrompt(initialLocalState);
+          initialLocalState = { clients: [], sales: [], payments: [] };
+          return;
+        }
+        applySharedWorkspace(row);
+        initialLocalState = { clients: [], sales: [], payments: [] };
+      });
+  }
+
+  function writeInitialWorkspace(payload) {
+    return supabaseClient.from("shared_workspace").update({
+      payload: payload,
+      revision: 1,
+      updated_at: new Date().toISOString(),
+      updated_by: currentUser.id
+    }).eq("id", 1).eq("revision", 0).select("revision").maybeSingle().then(function (result) {
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error("The shared workspace was initialized by another user. Sign in again to load it.");
+      return result.data;
+    });
+  }
+
+  function refreshSharedWorkspace() {
+    if (!sharedMode || !currentUser || pendingWrites > 0 || migrationCandidate) return Promise.resolve(false);
+    return readSharedWorkspace().then(function (row) {
+      var latestRevision = Number(row.revision) || 0;
+      if (latestRevision > workspaceRevision) {
+        applySharedWorkspace(row);
+        setSaveStatus("Shared data updated");
+        return true;
+      }
+      return false;
+    });
+  }
+
+  function loadMembers() {
+    if (!currentUser || workspaceRole !== "owner") return Promise.resolve();
+    return supabaseClient.from("workspace_members")
+      .select("user_id,email,display_name,role")
+      .order("email")
+      .then(function (result) {
+        if (result.error) throw result.error;
+        var otherMembers = (result.data || []).filter(function (member) { return member.user_id !== currentUser.id; });
+        document.getElementById("members-table").innerHTML = otherMembers.map(function (member) {
+          var roleControl = member.role === "owner"
+            ? '<span class="role-label">Owner</span>'
+            : '<select class="member-role" data-member-id="' + escapeHtml(member.user_id) + '">' +
+              '<option value="viewer"' + (member.role === "viewer" ? " selected" : "") + ">Viewer</option>" +
+              '<option value="editor"' + (member.role === "editor" ? " selected" : "") + ">Editor</option></select>";
+          return "<tr><td>" + escapeHtml(member.display_name || member.email) + "<br><span class=\"field-help\">" +
+            escapeHtml(member.email) + "</span></td><td>" + escapeHtml(member.role) + "</td><td>" +
+            roleControl + "</td></tr>";
+        }).join("");
+        showEmpty("members-empty", otherMembers.length === 0);
+      }).catch(function (error) {
+        console.error("Could not load workspace accounts.", error);
+        document.getElementById("create-user-error").textContent = "Could not load accounts. Refresh and try again.";
+      });
+  }
+
+  function startSharedApp() {
+    document.body.dataset.authMode = "true";
+    showLogin();
+    if (!window.supabase || typeof window.supabase.createClient !== "function") {
+      showAuthError("The secure login service did not load. Check your connection and refresh.");
+      return;
+    }
+    supabaseClient = window.supabase.createClient(sharedConfig.supabaseUrl, sharedConfig.supabasePublishableKey);
+    supabaseClient.auth.onAuthStateChange(function (event) {
+      if (event === "SIGNED_OUT") showLogin();
+      if (event === "PASSWORD_RECOVERY") showPasswordRecovery();
+    });
+    if (window.location.hash.indexOf("type=recovery") !== -1) showPasswordRecovery();
+    supabaseClient.auth.getSession().then(function (result) {
+      if (result.error) throw result.error;
+      if (result.data.session && !passwordRecoveryPending) {
+        return loadSharedSession(result.data.session.user);
+      }
+      return undefined;
+    }).catch(function (error) {
+      console.error("Could not restore the shared login.", error);
+      showAuthError("Could not connect to the shared workspace. Check the Supabase setup and refresh.");
+    });
+    window.addEventListener("focus", function () {
+      refreshSharedWorkspace().catch(function (error) {
+        console.error("Could not refresh shared data.", error);
+        setSaveStatus("Could not refresh shared data");
+      });
+    });
+    window.setInterval(function () {
+      refreshSharedWorkspace().catch(function (error) {
+        console.error("Could not refresh shared data.", error);
+        setSaveStatus("Could not refresh shared data");
+      });
+    }, 30000);
+  }
+
   function openSaleDialog() {
+    if (!requireEditAccess()) return;
     if (!state.clients.length) {
       alert("Add a client first, then you can record a sale.");
       openView("clients");
@@ -381,6 +700,7 @@
   }
 
   function openClientDialog(client) {
+    if (!requireEditAccess()) return;
     document.getElementById("client-form").reset();
     document.getElementById("client-id").value = client ? client.id : "";
     document.getElementById("client-dialog-title").textContent = client ? "Edit client" : "Add a client";
@@ -395,6 +715,7 @@
   }
 
   function openPaymentDialog() {
+    if (!requireEditAccess()) return;
     var select = document.getElementById("payment-sale");
     fillOutstandingSalesSelect(select);
     if (select.options.length === 1) {
@@ -428,6 +749,7 @@
   }
 
   function openClientCollectionDialog() {
+    if (!requireEditAccess()) return;
     if (!state.clients.length) {
       alert("Add a client first, then you can record a collection.");
       openView("clients");
@@ -443,10 +765,12 @@
   }
 
   function openView(name) {
+    if (name === "access" && workspaceRole !== "owner") return;
     document.querySelectorAll(".tab").forEach(function (tab) { tab.classList.toggle("active", tab.dataset.view === name); });
     document.querySelectorAll(".view").forEach(function (view) { view.classList.toggle("active", view.id === name + "-view"); });
     if (name === "reports") renderReport();
     if (name === "payments") renderPayments();
+    if (name === "access") loadMembers();
   }
 
   function csvCell(value) {
@@ -586,6 +910,7 @@
   });
   document.getElementById("sale-form").addEventListener("submit", function (event) {
     event.preventDefault();
+    if (!requireEditAccess()) return;
     var amount = Number(document.getElementById("sale-amount").value);
     var received = Number(document.getElementById("sale-received").value);
     var error = document.getElementById("sale-error");
@@ -623,6 +948,7 @@
   });
   document.getElementById("payment-form").addEventListener("submit", function (event) {
     event.preventDefault();
+    if (!requireEditAccess()) return;
     var sale = state.sales.find(function (item) { return item.id === document.getElementById("payment-sale").value; });
     var amount = Number(document.getElementById("payment-amount").value);
     var amountCents = Math.round(amount * 100);
@@ -650,6 +976,7 @@
   document.getElementById("collection-client").addEventListener("change", updateCollectionOutstanding);
   document.getElementById("client-collection-form").addEventListener("submit", function (event) {
     event.preventDefault();
+    if (!requireEditAccess()) return;
     var clientId = document.getElementById("collection-client").value;
     var amount = Number(document.getElementById("collection-amount").value);
     var amountCents = Math.round(amount * 100);
@@ -705,6 +1032,7 @@
   });
   document.getElementById("client-form").addEventListener("submit", function (event) {
     event.preventDefault();
+    if (!requireEditAccess()) return;
     var id = document.getElementById("client-id").value;
     var client = {
       id: id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
@@ -724,6 +1052,10 @@
     document.getElementById("client-dialog").close();
   });
   document.addEventListener("click", function (event) {
+    if (!canEditData() && event.target.closest("[data-delete-sale], [data-delete-payment], [data-edit-client], [data-delete-client]")) {
+      requireEditAccess();
+      return;
+    }
     var deleteSale = event.target.closest("[data-delete-sale]");
     if (deleteSale && confirm("Delete this sale? This cannot be undone.")) {
       var saleId = deleteSale.dataset.deleteSale;
@@ -801,6 +1133,165 @@
     });
     downloadCsv("sales-data-backup.csv", rows);
   });
+  document.getElementById("login-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (!supabaseClient) {
+      showAuthError("The secure login service is unavailable. Refresh and try again.");
+      return;
+    }
+    var button = this.querySelector("button[type='submit']");
+    button.disabled = true;
+    showAuthError("");
+    supabaseClient.auth.signInWithPassword({
+      email: document.getElementById("login-email").value.trim(),
+      password: document.getElementById("login-password").value
+    }).then(function (result) {
+      if (result.error) throw result.error;
+      return loadSharedSession(result.data.user);
+    }).catch(function (error) {
+      console.error("Could not sign in to the shared workspace.", error);
+      showAuthError("Sign in failed or this account is not activated for the workspace. Check the details or contact the host.");
+      if (supabaseClient) supabaseClient.auth.signOut().catch(function (signOutError) {
+        console.error("Could not clear the rejected login session.", signOutError);
+      });
+    }).then(function () {
+      button.disabled = false;
+    });
+  });
+  document.getElementById("request-password-reset").addEventListener("click", function () {
+    if (!supabaseClient) {
+      showAuthError("The secure login service is unavailable. Refresh and try again.");
+      return;
+    }
+    var email = document.getElementById("login-email").value.trim();
+    if (!email) {
+      showAuthError("Enter your email address first, then choose Set or reset password.");
+      document.getElementById("login-email").focus();
+      return;
+    }
+    var button = this;
+    button.disabled = true;
+    showAuthError("");
+    supabaseClient.auth.resetPasswordForEmail(email).then(function (result) {
+      if (result.error) throw result.error;
+      showAuthError("If this account exists, a password reset email has been sent.");
+    }).catch(function (error) {
+      console.error("Could not request a password reset.", error);
+      showAuthError("Could not send the reset email. Check your connection and try again.");
+    }).then(function () {
+      button.disabled = false;
+    });
+  });
+  document.getElementById("password-reset-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var password = document.getElementById("new-password").value;
+    if (password.length < 12) {
+      showAuthError("Use a password with at least 12 characters.");
+      return;
+    }
+    var button = this.querySelector("button[type='submit']");
+    button.disabled = true;
+    showAuthError("");
+    supabaseClient.auth.updateUser({ password: password }).then(function (result) {
+      if (result.error) throw result.error;
+      passwordRecoveryPending = false;
+      document.getElementById("new-password").value = "";
+      return loadSharedSession(result.data.user);
+    }).catch(function (error) {
+      console.error("Could not update the account password.", error);
+      showAuthError("Could not update the password. Open the latest reset email and try again.");
+    }).then(function () {
+      button.disabled = false;
+    });
+  });
+  document.getElementById("sign-out").addEventListener("click", function () {
+    if (!supabaseClient) return;
+    this.disabled = true;
+    supabaseClient.auth.signOut().then(function (result) {
+      if (result.error) throw result.error;
+      showLogin();
+    }).catch(function (error) {
+      console.error("Could not sign out of the shared workspace.", error);
+      alert("Could not sign out. Check your connection and try again.");
+    }).then(function () {
+      document.getElementById("sign-out").disabled = false;
+    });
+  });
+  document.getElementById("import-local-data").addEventListener("click", function () {
+    if (!migrationCandidate || !requireEditAccess()) return;
+    if (!confirm("Import this device's clients, sales, and payments into the empty shared workspace?")) return;
+    var button = this;
+    button.disabled = true;
+    writeInitialWorkspace(migrationCandidate).then(readSharedWorkspace).then(applySharedWorkspace).catch(function (error) {
+      console.error("Could not import this device's data.", error);
+      document.getElementById("migration-error").textContent = "The import failed. Check the connection and try again.";
+      button.disabled = false;
+    });
+  });
+  document.getElementById("start-empty").addEventListener("click", function () {
+    if (!migrationCandidate || !requireEditAccess()) return;
+    if (!confirm("Start with an empty shared workspace? This device's saved data will not be imported.")) return;
+    var button = this;
+    button.disabled = true;
+    writeInitialWorkspace({ clients: [], sales: [], payments: [] }).then(readSharedWorkspace).then(applySharedWorkspace).catch(function (error) {
+      console.error("Could not initialize an empty shared workspace.", error);
+      document.getElementById("migration-error").textContent = "The workspace could not be initialized. Check the connection and try again.";
+      button.disabled = false;
+    });
+  });
+  document.getElementById("members-table").addEventListener("change", function (event) {
+    var select = event.target.closest(".member-role");
+    if (!select || workspaceRole !== "owner") return;
+    var memberId = select.dataset.memberId;
+    var role = select.value;
+    select.disabled = true;
+    supabaseClient.from("workspace_members").update({ role: role })
+      .eq("user_id", memberId)
+      .select("user_id")
+      .maybeSingle()
+      .then(function (result) {
+        if (result.error) throw result.error;
+        if (!result.data) throw new Error("The access role was not changed.");
+        return loadMembers();
+      }).catch(function (error) {
+        console.error("Could not update the account role.", error);
+        document.getElementById("create-user-error").textContent = "The role could not be updated. Refresh and try again.";
+        loadMembers();
+      });
+  });
+  document.getElementById("create-user-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (workspaceRole !== "owner") {
+      requireEditAccess();
+      return;
+    }
+    var error = document.getElementById("create-user-error");
+    var button = this.querySelector("button[type='submit']");
+    var password = document.getElementById("new-user-password").value;
+    if (password.length < 12) {
+      error.textContent = "Use a password with at least 12 characters.";
+      return;
+    }
+    error.textContent = "";
+    button.disabled = true;
+    supabaseClient.functions.invoke("create-user", {
+      body: {
+        displayName: document.getElementById("new-user-name").value.trim(),
+        email: document.getElementById("new-user-email").value.trim(),
+        password: password,
+        role: document.getElementById("new-user-role").value
+      }
+    }).then(function (result) {
+      if (result.error) throw result.error;
+      document.getElementById("create-user-form").reset();
+      return loadMembers();
+    }).catch(function (createError) {
+      console.error("Could not create the workspace account.", createError);
+      error.textContent = "Could not create the account. Check the email and try again.";
+    }).then(function () {
+      button.disabled = false;
+    });
+  });
   document.getElementById("currency-select").addEventListener("change", function () {
     localStorage.setItem("monthly-sales-currency", this.value);
     renderAll();
@@ -811,5 +1302,9 @@
     document.getElementById("currency-select").value = savedCurrency;
   }
   ["overview-month", "sales-month", "payments-month", "report-month"].forEach(function (id) { document.getElementById(id).value = currentMonth; });
-  renderAll();
+  if (sharedMode) {
+    startSharedApp();
+  } else {
+    renderAll();
+  }
 }());

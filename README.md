@@ -6,6 +6,26 @@ A tablet-friendly sales and client tracker that runs in a modern browser. It wor
 
 Open [SALE OF VI](https://vaibhavfxtrader.github.io/vi_Sales_Report/) on your phone, tablet, or computer. You can add it to your device's home screen from the browser menu. The app stores sales data in that browser on that device; it does not sync data between devices.
 
+## Shared access setup
+
+The shared workspace uses Supabase Auth and a shared database. Before publishing these changes:
+
+1. Run `supabase/schema.sql` in the Supabase SQL Editor.
+2. In Authentication → URL Configuration, set the Site URL to the hosted app URL and allow that URL as a redirect.
+3. Deploy the `create-user` Edge Function in `supabase/functions/create-user`. Keep the Supabase service-role key in the function's server-side secrets only; never put it in `supabase-config.js`.
+4. Invite the host's email from Authentication → Users. After accepting the invite, use **Set or reset password** on the website to choose a password. Promote the host once in SQL Editor with:
+
+   ```sql
+   update public.workspace_members
+   set role = 'owner'
+   where lower(email) = lower('host@example.com');
+   ```
+
+5. The host can sign in and create Viewer or Editor accounts from the website's **Access** tab. Viewers can read shared records; Editors can add and update them.
+6. On the host's phone, sign in and choose **Import this device's data** to seed an empty shared workspace. Only that browser's saved data is imported; data on other devices is not merged automatically.
+
+The browser config contains only the Supabase project URL and publishable key. Row-level security protects shared records; never commit a service-role key or account password.
+
 ## Run it
 
 Keep `index.html`, `styles.css`, and `app.js` together in one folder, then open `index.html` in Chrome, Edge, or another modern browser. On a tablet, copy the folder to the device and open the page with a browser that permits local web pages. If the tablet browser blocks local pages, serve the folder from a trusted web host and open its HTTPS address.

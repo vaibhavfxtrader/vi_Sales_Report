@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
+  <header class="topbar app-only" id="app-header">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">VI</div>
       <div>
@@ -27,24 +27,67 @@
           <option value="AUD">AUD $</option>
         </select>
       </label>
+      <span class="account-label" id="account-label" hidden></span>
       <span class="save-status" id="save-status" role="status">Saved on this device</span>
+      <button class="button button-light" id="sign-out" type="button" hidden>Sign out</button>
       <button class="button button-light" id="export-all" type="button">Export all data</button>
     </div>
   </header>
 
-  <main class="layout">
+  <main class="auth-shell" id="auth-shell" hidden>
+    <div class="auth-card">
+      <p class="eyebrow">SHARED BUSINESS WORKSPACE</p>
+      <h2>Sign in to SALE OF VI</h2>
+      <p class="page-subtitle">Use the login details provided by the host.</p>
+      <form id="login-form">
+        <label class="field">Email
+          <input id="login-email" type="email" autocomplete="username" required>
+        </label>
+        <label class="field">Password
+          <input id="login-password" type="password" autocomplete="current-password" required>
+        </label>
+        <button class="button button-primary full-button" type="submit">Sign in</button>
+      </form>
+      <button class="auth-link" id="request-password-reset" type="button">Set or reset password</button>
+      <form id="password-reset-form" hidden>
+        <label class="field">New password
+          <input id="new-password" type="password" autocomplete="new-password" minlength="12" required>
+        </label>
+        <button class="button button-primary full-button" type="submit">Save new password</button>
+      </form>
+      <p class="form-error" id="auth-error" role="alert"></p>
+      <p class="form-hint">Viewers can check shared records. Editors can also add and update business details.</p>
+    </div>
+  </main>
+
+  <main class="migration-shell" id="migration-shell" hidden>
+    <div class="auth-card">
+      <p class="eyebrow">INITIAL SHARED DATA</p>
+      <h2 id="migration-title">Choose how to start</h2>
+      <p class="page-subtitle" id="migration-summary"></p>
+      <p class="form-error" id="migration-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="button button-outline" id="start-empty" type="button">Start with empty data</button>
+        <button class="button button-primary" id="import-local-data" type="button">Import this device's data</button>
+      </div>
+      <p class="form-hint">This imports data from this browser only after you confirm. Other devices are not merged automatically.</p>
+    </div>
+  </main>
+
+  <main class="layout app-only" id="app-main">
     <nav class="tabs" aria-label="Main navigation">
       <button class="tab active" data-view="overview" type="button">Overview</button>
       <button class="tab" data-view="sales" type="button">Sales</button>
       <button class="tab" data-view="payments" type="button">Payments</button>
       <button class="tab" data-view="clients" type="button">Clients</button>
       <button class="tab" data-view="reports" type="button">Reports</button>
+      <button class="tab owner-only" data-view="access" id="access-tab" type="button" hidden>Access</button>
     </nav>
 
     <section class="view active" id="overview-view">
       <div class="page-heading">
         <div><p class="eyebrow">YOUR BUSINESS AT A GLANCE</p><h2>Overview</h2></div>
-        <button class="button button-primary" data-open-sale type="button">＋ Record a sale</button>
+        <button class="button button-primary editor-only" data-open-sale type="button">＋ Record a sale</button>
       </div>
       <div class="toolbar">
         <label class="field compact-field">Month
@@ -67,7 +110,7 @@
     <section class="view" id="sales-view">
       <div class="page-heading">
         <div><p class="eyebrow">TRANSACTIONS</p><h2>Sales</h2><p class="page-subtitle">Record and review sales for all your clients.</p></div>
-        <button class="button button-primary" data-open-sale type="button">＋ Record a sale</button>
+        <button class="button button-primary editor-only" data-open-sale type="button">＋ Record a sale</button>
       </div>
       <div class="toolbar">
         <label class="field">Month<input id="sales-month" type="month"></label>
@@ -84,8 +127,8 @@
       <div class="page-heading">
         <div><p class="eyebrow">PAYMENT TRACKING</p><h2>Payments received</h2><p class="page-subtitle">Choose a month and client to compare sales, receipts, and balances.</p></div>
         <div class="page-heading-actions">
-          <button class="button button-outline" id="add-client-collection" type="button">＋ Record client collection</button>
-          <button class="button button-primary" id="add-payment" type="button">＋ Record a payment</button>
+          <button class="button button-outline editor-only" id="add-client-collection" type="button">＋ Record client collection</button>
+          <button class="button button-primary editor-only" id="add-payment" type="button">＋ Record a payment</button>
         </div>
       </div>
       <div class="toolbar">
@@ -117,7 +160,7 @@
     <section class="view" id="clients-view">
       <div class="page-heading">
         <div><p class="eyebrow">CUSTOMER DIRECTORY</p><h2>Clients</h2><p class="page-subtitle">Keep client details together and see their sales history.</p></div>
-        <button class="button button-primary" id="add-client" type="button">＋ Add a client</button>
+        <button class="button button-primary editor-only" id="add-client" type="button">＋ Add a client</button>
       </div>
       <div class="toolbar"><label class="field search-field">Search clients<input id="client-search" type="search" placeholder="Name, phone, or email"></label></div>
       <div class="client-grid" id="client-list"></div>
@@ -151,6 +194,32 @@
         <div class="card-heading"><div><h3>Client breakdown</h3><p>Period activity plus carried-forward unpaid balances</p></div></div>
         <div class="table-wrap"><table><thead><tr><th>Client</th><th>Transactions</th><th class="numeric">Sales</th><th class="numeric">Received</th><th class="numeric">Previous due</th><th class="numeric">Period due</th><th class="numeric">Overall due</th></tr></thead><tbody id="report-table"></tbody></table></div>
         <p class="empty-state" id="report-empty">No sales to report for this selection.</p>
+      </div>
+    </section>
+
+    <section class="view" id="access-view">
+      <div class="page-heading">
+        <div><p class="eyebrow">HOST CONTROLS</p><h2>Manage access</h2><p class="page-subtitle">Create logins and choose who can edit shared business data.</p></div>
+      </div>
+      <div class="access-grid">
+        <div class="content-card">
+          <div class="card-heading"><div><h3>Team accounts</h3><p>Only the host can manage roles.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Name / email</th><th>Role</th><th>Change access</th></tr></thead><tbody id="members-table"></tbody></table></div>
+          <p class="empty-state" id="members-empty">No other accounts have been added.</p>
+        </div>
+        <div class="content-card">
+          <div class="card-heading"><div><h3>Create account</h3><p>Set login details and access level.</p></div></div>
+          <form id="create-user-form" class="access-form">
+            <label class="field">Name<input id="new-user-name" maxlength="100" required></label>
+            <label class="field">Email<input id="new-user-email" type="email" autocomplete="off" required></label>
+            <label class="field">Temporary password<input id="new-user-password" type="password" minlength="12" autocomplete="new-password" required><span class="field-help">Use at least 12 characters. Share it securely with the new user.</span></label>
+            <label class="field">Access
+              <select id="new-user-role"><option value="viewer">Viewer — view records</option><option value="editor">Editor — add and update records</option></select>
+            </label>
+            <p class="form-error" id="create-user-error" role="alert"></p>
+            <button class="button button-primary" type="submit">Create account</button>
+          </form>
+        </div>
       </div>
     </section>
   </main>
@@ -217,6 +286,8 @@
       <div class="dialog-actions"><button class="button button-outline" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save client</button></div>
     </form>
   </dialog>
-  <script src="app.js?v=client-due-carry-forward-v1"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js?v=shared-workspace-v1"></script>
+  <script src="app.js?v=shared-workspace-v1"></script>
 </body>
 </html>
