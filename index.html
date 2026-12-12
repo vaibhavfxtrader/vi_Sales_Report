@@ -100,6 +100,11 @@
         <article class="stat-card"><span class="stat-label">Outstanding</span><strong id="overview-outstanding">$0.00</strong><span class="stat-note">Unpaid or partly paid</span></article>
         <article class="stat-card"><span class="stat-label">Active clients</span><strong id="overview-clients">0</strong><span class="stat-note">In your client list</span></article>
       </div>
+      <div class="content-card daily-sales-card">
+        <div class="card-heading"><div><h3>Sales by day</h3><p>Daily totals for the selected month</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Sales</th><th class="numeric">Sales total</th></tr></thead><tbody id="daily-sales-table"></tbody></table></div>
+        <p class="empty-state" id="daily-sales-empty">No sales recorded for this month.</p>
+      </div>
       <div class="content-card">
         <div class="card-heading"><div><h3>Recent sales</h3><p>Your latest recorded transactions</p></div><button class="button button-outline" data-go="sales" type="button">View all sales</button></div>
         <div class="table-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Description</th><th>Payment</th><th class="numeric">Amount</th></tr></thead><tbody id="recent-sales"></tbody></table></div>

@@ -326,6 +326,19 @@
     document.getElementById("overview-outstanding").textContent = money(outstanding(sales));
     document.getElementById("overview-count").textContent = sales.length + (sales.length === 1 ? " sale" : " sales");
     document.getElementById("overview-clients").textContent = state.clients.length;
+    var dailyGroups = Object.create(null);
+    sales.forEach(function (sale) {
+      var date = sale.date || "";
+      if (!dailyGroups[date]) dailyGroups[date] = { date: date, count: 0, amount: 0 };
+      dailyGroups[date].count += 1;
+      dailyGroups[date].amount += Number(sale.amount) || 0;
+    });
+    var dailySales = Object.keys(dailyGroups).map(function (date) { return dailyGroups[date]; });
+    document.getElementById("daily-sales-table").innerHTML = dailySales.map(function (day) {
+      return "<tr><td>" + (day.date ? escapeHtml(day.date) : "Date not recorded") + "</td><td>" + day.count +
+        '</td><td class="numeric">' + money(day.amount) + "</td></tr>";
+    }).join("");
+    showEmpty("daily-sales-empty", dailySales.length === 0);
     var recent = sales.slice(0, 6);
     document.getElementById("recent-sales").innerHTML = recent.map(function (sale) {
       return "<tr><td>" + escapeHtml(sale.date) + "</td><td>" + escapeHtml(clientName(sale.clientId)) + "</td><td>" +
