@@ -52,11 +52,80 @@ Deno.serve(async (request: Request) => {
     });
   }
 
-  let input: { email?: string; password?: string; displayName?: string; role?: string };
+  let input: { action?: string; userId?: string; email?: string; password?: string; displayName?: string; role?: string };
   try {
     input = await request.json();
   } catch {
     return new Response(JSON.stringify({ error: "Enter valid account details." }), {
+      status: 400,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  const action = input.action || "create";
+  const adminClient = createClient(url, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  if (action === "remove") {
+    const userId = String(input.userId || "");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId) ||
+      userId === userResult.user.id) {
+      return new Response(JSON.stringify({ error: "Choose a valid team account to remove." }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { data: target, error: targetError } = await callerClient
+      .from("workspace_members")
+      .select("role")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (targetError) {
+      return new Response(JSON.stringify({ error: "Could not verify the selected team account." }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    if (!target) {
+      return new Response(JSON.stringify({ error: "That account is not a member of this workspace." }), {
+        status: 404,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    if (target.role === "owner") {
+      return new Response(JSON.stringify({ error: "The host account cannot be removed here." }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { error: clearUpdaterError } = await adminClient
+      .from("shared_workspace")
+      .update({ updated_by: null })
+      .eq("id", 1)
+      .eq("updated_by", userId);
+    if (clearUpdaterError) {
+      return new Response(JSON.stringify({ error: "Could not prepare the account for removal." }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { error: deleteError } = await adminClient.auth.admin.deleteUser(userId);
+    if (deleteError) {
+      return new Response(JSON.stringify({ error: "Could not delete the team account." }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ userId, removed: true }), {
+      status: 200,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  if (action !== "create") {
+    return new Response(JSON.stringify({ error: "Choose a supported account action." }), {
       status: 400,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
@@ -77,9 +146,6 @@ Deno.serve(async (request: Request) => {
     });
   }
 
-  const adminClient = createClient(url, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
   const { data: created, error: createError } = await adminClient.auth.admin.createUser({
     email,
     password,
