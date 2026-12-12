@@ -8,7 +8,7 @@ Open [SALE OF VI](https://vaibhavfxtrader.github.io/vi_Sales_Report/) on your ph
 
 ## Shared access setup
 
-The shared workspace uses Supabase Auth and a shared database. Before publishing these changes:
+The shared workspace uses Supabase Auth and a shared database. To configure a Supabase project for a deployment:
 
 1. Run `supabase/schema.sql` in the Supabase SQL Editor.
 2. In Authentication → URL Configuration, set the Site URL to the hosted app URL and allow that URL as a redirect.
