@@ -93,9 +93,6 @@ dialog .field { margin-bottom: 16px; width: 100%; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 .form-error { color: #b42318; font-size: 12px; margin: 0; }
 .form-hint { color: var(--muted); font-size: 12px; margin: -7px 0 16px; }
-.sale-scan-panel { margin-bottom: 16px; }
-.sale-scan-panel .button { width: 100%; }
-.sale-scan-panel .form-hint { line-height: 1.45; margin: 8px 0 0; }
 .auth-shell, .migration-shell { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f7f8fb; }
 .auth-shell[hidden], .migration-shell[hidden] { display: none; }
 .auth-card { width: min(100%, 460px); padding: 28px; background: white; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 30px #172b4d0d; }

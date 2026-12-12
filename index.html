@@ -115,10 +115,7 @@
     <section class="view" id="sales-view">
       <div class="page-heading">
         <div><p class="eyebrow">TRANSACTIONS</p><h2>Sales</h2><p class="page-subtitle">Record and review sales for all your clients.</p></div>
-        <div class="page-heading-actions">
-          <button class="button button-outline editor-only" id="scan-sale-slip" type="button">Scan a sale slip</button>
-          <button class="button button-primary editor-only" data-open-sale type="button">＋ Record a sale</button>
-        </div>
+        <button class="button button-primary editor-only" data-open-sale type="button">＋ Record a sale</button>
       </div>
       <div class="toolbar">
         <label class="field">Month<input id="sales-month" type="month"></label>
@@ -126,7 +123,7 @@
         <button class="button button-outline" id="clear-sales-filters" type="button">Clear filters</button>
       </div>
       <div class="content-card">
-        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Slip no.</th><th>Client</th><th>Description</th><th>Payment</th><th class="numeric">Amount</th><th></th></tr></thead><tbody id="sales-table"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Description</th><th>Payment</th><th class="numeric">Amount</th><th></th></tr></thead><tbody id="sales-table"></tbody></table></div>
         <p class="empty-state" id="sales-empty">No sales match these filters.</p>
       </div>
     </section>
@@ -242,17 +239,11 @@
   <dialog id="sale-dialog">
     <form id="sale-form" method="dialog">
       <div class="dialog-heading"><div><p class="eyebrow">NEW TRANSACTION</p><h2>Record a sale</h2></div><button class="icon-button" type="button" data-close-dialog aria-label="Close">×</button></div>
-      <div class="sale-scan-panel">
-        <button class="button button-outline" id="sale-scan-button" type="button">Take or upload a slip photo</button>
-        <input id="sale-slip-image" type="file" accept="image/*" capture="environment" hidden>
-        <p class="form-hint" id="sale-scan-status" role="status" aria-live="polite">The photo is processed on this device. Review all fields before saving.</p>
-      </div>
       <label class="field">Client <select id="sale-client" required><option value="">Choose a client</option></select></label>
       <div class="form-row">
         <label class="field">Sale date<input id="sale-date" type="date" required></label>
         <label class="field">Amount<input id="sale-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required></label>
       </div>
-      <label class="field">Slip number<input id="sale-slip-number" maxlength="40" placeholder="Optional"></label>
       <label class="field">Description <input id="sale-description" maxlength="120" placeholder="Product or service" required></label>
       <div class="form-row">
         <label class="field">Payment status<select id="sale-status"><option value="unpaid">Unpaid</option><option value="partial">Partly paid</option><option value="paid">Paid</option></select></label>
@@ -309,6 +300,6 @@
   </dialog>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js?v=shared-workspace-v1"></script>
-  <script src="app.js?v=sale-slip-scan-8"></script>
+  <script src="app.js?v=shared-workspace-v1"></script>
 </body>
 </html>
