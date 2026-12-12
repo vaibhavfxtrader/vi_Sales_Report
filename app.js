@@ -358,7 +358,7 @@
       var actions = canEditData()
         ? '<td><button class="row-action danger editor-only" data-delete-sale="' + escapeHtml(sale.id) + '" type="button">Delete</button></td>'
         : "<td></td>";
-      return "<tr><td>" + escapeHtml(sale.date) + "</td><td>" + escapeHtml(sale.slipNumber || "—") + "</td><td>" + escapeHtml(clientName(sale.clientId)) + "</td><td>" +
+      return "<tr><td>" + escapeHtml(sale.date) + "</td><td>" + escapeHtml(clientName(sale.clientId)) + "</td><td>" + escapeHtml(sale.slipNumber || "—") + "</td><td>" +
         statusHtml(sale.status) + '</td><td class="numeric">' + money(sale.amount) +
         "</td>" + actions + "</tr>";
     }).join("");
