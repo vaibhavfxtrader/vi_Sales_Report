@@ -17,7 +17,7 @@ Keep `index.html`, `styles.css`, and `app.js` together in one folder, then open 
 3. Record each sale with its date, description, amount, and amount received.
 4. Open **Payments** to compare monthly sales, payments received, outstanding balance, and collection rate. Use **Record client collection** to enter one month-end amount for a client, even when it covers several sales. The amount defaults to the client's full outstanding balance, can be changed for a partial receipt, and is applied to the oldest outstanding sales first. It cannot exceed the client's total outstanding balance. The **Monthly collection** table groups receipts by payment month; select a client to see that client's totals.
 5. Use **Download Excel-compatible report** to export a client statement with monthly totals and sale/payment details. The CSV file opens in Excel.
-6. Choose a month and optional client filter under Reports. The report lists payments by receipt date separately from sales dated in that month; **Download CSV report** exports both sections and their totals.
+6. Choose a month and optional client filter under Reports. **Overall due** and the client breakdown carry unpaid balances forward from earlier months; the table separates previous due, selected-period due, and their overall total. The report lists payments by receipt date separately from sales dated in that month; **Download CSV report** exports the breakdown and totals too.
 7. Use **Export all data** regularly to keep an external copy of your client, sales, and payment records.
 
 Data is saved in browser storage on the device and browser where you use the app. It is not automatically synchronized or backed up. Export your data before changing or clearing the browser.

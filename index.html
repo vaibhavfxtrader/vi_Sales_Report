@@ -136,7 +136,7 @@
       <div class="stats-grid report-stats">
         <article class="stat-card"><span class="stat-label">Total sales</span><strong id="report-total">$0.00</strong></article>
         <article class="stat-card"><span class="stat-label">Received on these sales</span><strong id="report-paid">$0.00</strong></article>
-        <article class="stat-card"><span class="stat-label">Outstanding</span><strong id="report-outstanding">$0.00</strong></article>
+        <article class="stat-card"><span class="stat-label">Overall due</span><strong id="report-outstanding">$0.00</strong><span class="stat-note" id="report-outstanding-note">Previous months + selected month</span></article>
         <article class="stat-card"><span class="stat-label">Transactions</span><strong id="report-count">0</strong></article>
       </div>
       <div class="content-card report-payment-card">
@@ -148,8 +148,8 @@
         <p class="empty-state" id="report-payments-empty">No payments received for this selection.</p>
       </div>
       <div class="content-card">
-        <div class="card-heading"><div><h3>Client breakdown</h3><p>Sales totals for the selected month</p></div></div>
-        <div class="table-wrap"><table><thead><tr><th>Client</th><th>Transactions</th><th class="numeric">Sales</th><th class="numeric">Received</th><th class="numeric">Outstanding</th></tr></thead><tbody id="report-table"></tbody></table></div>
+        <div class="card-heading"><div><h3>Client breakdown</h3><p>Period activity plus carried-forward unpaid balances</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Client</th><th>Transactions</th><th class="numeric">Sales</th><th class="numeric">Received</th><th class="numeric">Previous due</th><th class="numeric">Period due</th><th class="numeric">Overall due</th></tr></thead><tbody id="report-table"></tbody></table></div>
         <p class="empty-state" id="report-empty">No sales to report for this selection.</p>
       </div>
     </section>

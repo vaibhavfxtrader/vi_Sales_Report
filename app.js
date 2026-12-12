@@ -125,6 +125,50 @@
     }, 0);
   }
 
+  function salesBeforeMonth(month, clientId) {
+    if (!month) return [];
+    return state.sales.filter(function (sale) {
+      return sale.date && sale.date.slice(0, 7) < month && (!clientId || sale.clientId === clientId);
+    });
+  }
+
+  function salesThroughMonth(month, clientId) {
+    return state.sales.filter(function (sale) {
+      return (!month || (sale.date && sale.date.slice(0, 7) <= month)) &&
+        (!clientId || sale.clientId === clientId);
+    });
+  }
+
+  function clientBreakdownRows(month, clientId, periodSales) {
+    var grouped = Object.create(null);
+    function groupFor(id) {
+      if (!grouped[id]) grouped[id] = { sales: [], previousSales: [] };
+      return grouped[id];
+    }
+    periodSales.forEach(function (sale) { groupFor(sale.clientId).sales.push(sale); });
+    salesBeforeMonth(month, clientId).forEach(function (sale) {
+      if (outstanding([sale]) > 0) groupFor(sale.clientId).previousSales.push(sale);
+    });
+    return Object.keys(grouped).map(function (id) {
+      var group = grouped[id];
+      var previousDue = outstanding(group.previousSales);
+      var periodDue = outstanding(group.sales);
+      return {
+        name: clientName(id),
+        count: group.sales.length,
+        amount: total(group.sales, "amount"),
+        received: total(group.sales, "received"),
+        previousDue: previousDue,
+        periodDue: periodDue,
+        overallDue: previousDue + periodDue
+      };
+    }).filter(function (row) {
+      return row.count > 0 || row.previousDue > 0;
+    }).sort(function (a, b) {
+      return b.overallDue - a.overallDue || b.amount - a.amount;
+    });
+  }
+
   function showEmpty(id, visible) {
     document.getElementById(id).classList.toggle("visible", visible);
   }
@@ -280,9 +324,13 @@
     var clientId = document.getElementById("report-client-filter").value;
     var sales = filteredSales(month, clientId);
     var payments = filteredPayments(month, clientId);
+    var dueThroughMonth = salesThroughMonth(month, clientId);
     document.getElementById("report-total").textContent = money(total(sales, "amount"));
     document.getElementById("report-paid").textContent = money(total(sales, "received"));
-    document.getElementById("report-outstanding").textContent = money(outstanding(sales));
+    document.getElementById("report-outstanding").textContent = money(outstanding(dueThroughMonth));
+    document.getElementById("report-outstanding-note").textContent = month
+      ? "Previous months + selected month"
+      : "Across all months";
     document.getElementById("report-count").textContent = sales.length;
     var periodName = month || "all months";
     var clientNameText = clientId ? " for " + clientName(clientId) : " for all clients";
@@ -300,19 +348,11 @@
         "</td><td>" + escapeHtml(group.notes) + "</td></tr>";
     }).join("");
     showEmpty("report-payments-empty", payments.length === 0);
-    var grouped = {};
-    sales.forEach(function (sale) {
-      if (!grouped[sale.clientId]) grouped[sale.clientId] = { sales: [], received: 0 };
-      grouped[sale.clientId].sales.push(sale);
-      grouped[sale.clientId].received += Number(sale.received) || 0;
-    });
-    var rows = Object.keys(grouped).map(function (id) {
-      var group = grouped[id];
-      return { name: clientName(id), count: group.sales.length, amount: total(group.sales, "amount"), received: group.received, outstanding: outstanding(group.sales) };
-    }).sort(function (a, b) { return b.amount - a.amount; });
+    var rows = clientBreakdownRows(month, clientId, sales);
     document.getElementById("report-table").innerHTML = rows.map(function (row) {
       return "<tr><td>" + escapeHtml(row.name) + "</td><td>" + row.count + '</td><td class="numeric">' + money(row.amount) +
-        '</td><td class="numeric">' + money(row.received) + '</td><td class="numeric">' + money(row.outstanding) + "</td></tr>";
+        '</td><td class="numeric">' + money(row.received) + '</td><td class="numeric">' + money(row.previousDue) +
+        '</td><td class="numeric">' + money(row.periodDue) + '</td><td class="numeric">' + money(row.overallDue) + "</td></tr>";
     }).join("");
     showEmpty("report-empty", rows.length === 0);
   }
@@ -452,6 +492,13 @@
         group.sales.length ? currentOutstanding : "", group.notes]);
     });
     rows.push(["", "", "", "", "", "Total payments received", paymentTotal, ""]);
+    var dueThroughMonth = outstanding(salesThroughMonth(month, clientId));
+    rows.push([], ["Client breakdown (" + (month || "all months") + ")"],
+      ["Client", "Transactions in period", "Sales", "Received", "Previous due", "Period due", "Overall due"]);
+    clientBreakdownRows(month, clientId, sales).forEach(function (row) {
+      rows.push([row.name, row.count, row.amount, row.received, row.previousDue, row.periodDue, row.overallDue]);
+    });
+    rows.push(["", "", "", "", "", "Overall due through selected month", dueThroughMonth]);
     return rows;
   }
 
@@ -460,6 +507,8 @@
     var clientId = document.getElementById("payments-client-filter").value;
     var sales = filteredSales(month, clientId);
     var payments = filteredPayments(month, clientId);
+    var previousDue = outstanding(salesBeforeMonth(month, clientId));
+    var overallDue = outstanding(salesThroughMonth(month, clientId));
     var salesTotal = total(sales, "amount");
     var receivedAgainstSales = total(sales, "received");
     var paymentTotal = payments.reduce(function (sum, payment) { return sum + (Number(payment.amount) || 0); }, 0);
@@ -471,7 +520,9 @@
       ["Summary", "Amount"],
       ["Total sales (sale date in selected month)", salesTotal],
       ["Payments received (payment date in selected month)", paymentTotal],
+      ["Previous months due", previousDue],
       ["Outstanding on selected-month sales", outstanding(sales)],
+      ["Overall due through selected month", overallDue],
       ["Collection rate on selected-month sales", salesTotal > 0 ? (receivedAgainstSales / salesTotal * 100).toFixed(1) + "%" : "—"],
       [],
       ["Record type", "Date", "Client", "Description", "Sale amount", "Payment received", "Current outstanding", "Notes"]
