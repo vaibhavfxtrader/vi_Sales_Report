@@ -67,6 +67,32 @@
     return client ? client.name : "Deleted client";
   }
 
+  function paymentReceiptId(payment) {
+    return payment.receiptId || payment.id;
+  }
+
+  function groupPayments(payments) {
+    var groups = Object.create(null);
+    payments.forEach(function (payment) {
+      var id = paymentReceiptId(payment);
+      if (!groups[id]) {
+        groups[id] = { id: id, date: payment.date, amount: 0, notes: payment.notes || "", sales: [] };
+      }
+      var group = groups[id];
+      group.amount += Number(payment.amount) || 0;
+      var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
+      if (sale && !group.sales.some(function (item) { return item.id === sale.id; })) group.sales.push(sale);
+    });
+    return Object.keys(groups).map(function (id) { return groups[id]; })
+      .sort(function (a, b) { return (b.date || "").localeCompare(a.date || ""); });
+  }
+
+  function paymentDescription(group) {
+    if (group.sales.length === 1) return group.sales[0].description;
+    if (group.sales.length > 1) return "Collection across " + group.sales.length + " sales";
+    return "Client collection";
+  }
+
   function statusLabel(status) {
     return status === "paid" ? "Paid" : status === "partial" ? "Partly paid" : "Unpaid";
   }
@@ -186,13 +212,13 @@
     document.getElementById("payments-collection-rate").textContent = salesTotal > 0
       ? (receivedAgainstSales / salesTotal * 100).toFixed(1) + "%"
       : "—";
-    document.getElementById("payments-table").innerHTML = payments.map(function (payment) {
-      var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
-      return "<tr><td>" + (payment.date ? escapeHtml(payment.date) : "Date not recorded") + "</td><td>" +
-        escapeHtml(sale ? clientName(sale.clientId) : "Deleted client") + "</td><td>" +
-        escapeHtml(sale ? sale.description : "Deleted sale") + '</td><td class="numeric">' + money(payment.amount) +
-        "</td><td>" + escapeHtml(payment.notes || "") + '</td><td><button class="row-action danger" data-delete-payment="' +
-        escapeHtml(payment.id) + '" type="button">Delete</button></td></tr>';
+    document.getElementById("payments-table").innerHTML = groupPayments(payments).map(function (group) {
+      var clientId = group.sales.length ? group.sales[0].clientId : "";
+      return "<tr><td>" + (group.date ? escapeHtml(group.date) : "Date not recorded") + "</td><td>" +
+        escapeHtml(clientId ? clientName(clientId) : "Deleted client") + "</td><td>" +
+        escapeHtml(paymentDescription(group)) + '</td><td class="numeric">' + money(group.amount) +
+        "</td><td>" + escapeHtml(group.notes) + '</td><td><button class="row-action danger" data-delete-payment="' +
+        escapeHtml(group.id) + '" type="button">Delete</button></td></tr>';
     }).join("");
     showEmpty("payments-empty", payments.length === 0);
   }
@@ -203,8 +229,12 @@
     var collectionTotal = 0;
     payments.forEach(function (payment) {
       var month = payment.date && /^\d{4}-\d{2}/.test(payment.date) ? payment.date.slice(0, 7) : "";
-      if (!collections[month]) collections[month] = { count: 0, amount: 0 };
-      collections[month].count += 1;
+      if (!collections[month]) collections[month] = { count: 0, amount: 0, receipts: Object.create(null) };
+      var receiptId = paymentReceiptId(payment);
+      if (!collections[month].receipts[receiptId]) {
+        collections[month].receipts[receiptId] = true;
+        collections[month].count += 1;
+      }
       collections[month].amount += Number(payment.amount) || 0;
       collectionTotal += Number(payment.amount) || 0;
     });
@@ -256,17 +286,18 @@
     document.getElementById("report-count").textContent = sales.length;
     var periodName = month || "all months";
     var clientNameText = clientId ? " for " + clientName(clientId) : " for all clients";
+    var paymentReceipts = groupPayments(payments);
     document.getElementById("report-payment-total").textContent = money(payments.reduce(function (sum, payment) {
       return sum + (Number(payment.amount) || 0);
     }, 0));
-    document.getElementById("report-payment-summary").textContent = payments.length + (payments.length === 1 ? " payment received" : " payments received") +
+    document.getElementById("report-payment-summary").textContent = paymentReceipts.length + (paymentReceipts.length === 1 ? " payment received" : " payments received") +
       " in " + periodName + clientNameText;
-    document.getElementById("report-payments-table").innerHTML = payments.map(function (payment) {
-      var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
-      return "<tr><td>" + (payment.date ? escapeHtml(payment.date) : "Date not recorded") + "</td><td>" +
-        escapeHtml(sale ? clientName(sale.clientId) : "Deleted client") + "</td><td>" +
-        escapeHtml(sale ? sale.description : "Deleted sale") + '</td><td class="numeric">' + money(payment.amount) +
-        "</td><td>" + escapeHtml(payment.notes || "") + "</td></tr>";
+    document.getElementById("report-payments-table").innerHTML = paymentReceipts.map(function (group) {
+      var clientId = group.sales.length ? group.sales[0].clientId : "";
+      return "<tr><td>" + (group.date ? escapeHtml(group.date) : "Date not recorded") + "</td><td>" +
+        escapeHtml(clientId ? clientName(clientId) : "Deleted client") + "</td><td>" +
+        escapeHtml(paymentDescription(group)) + '</td><td class="numeric">' + money(group.amount) +
+        "</td><td>" + escapeHtml(group.notes) + "</td></tr>";
     }).join("");
     showEmpty("report-payments-empty", payments.length === 0);
     var grouped = {};
@@ -338,6 +369,39 @@
     document.getElementById("payment-dialog").showModal();
   }
 
+  function updateCollectionOutstanding() {
+    var clientId = document.getElementById("collection-client").value;
+    var amountInput = document.getElementById("collection-amount");
+    var openSales = state.sales.filter(function (sale) {
+      return sale.clientId === clientId && Math.round(Number(sale.amount) * 100) > Math.round((Number(sale.received) || 0) * 100);
+    });
+    var dueCents = openSales.reduce(function (sum, sale) {
+      return sum + Math.max(0, Math.round(Number(sale.amount) * 100) - Math.round((Number(sale.received) || 0) * 100));
+    }, 0);
+    document.getElementById("collection-outstanding").textContent = clientId
+      ? "Outstanding across " + openSales.length + (openSales.length === 1 ? " sale: " : " sales: ") + money(dueCents / 100) +
+        ". The collection will be applied to the oldest outstanding sales first."
+      : "Select a client to see their outstanding balance.";
+    amountInput.value = dueCents > 0 ? (dueCents / 100).toFixed(2) : "";
+    if (dueCents > 0) amountInput.max = (dueCents / 100).toFixed(2);
+    else amountInput.removeAttribute("max");
+  }
+
+  function openClientCollectionDialog() {
+    if (!state.clients.length) {
+      alert("Add a client first, then you can record a collection.");
+      openView("clients");
+      openClientDialog();
+      return;
+    }
+    document.getElementById("client-collection-form").reset();
+    fillClientSelect(document.getElementById("collection-client"), false);
+    document.getElementById("collection-date").value = today.toISOString().slice(0, 10);
+    document.getElementById("collection-error").textContent = "";
+    updateCollectionOutstanding();
+    document.getElementById("client-collection-dialog").showModal();
+  }
+
   function openView(name) {
     document.querySelectorAll(".tab").forEach(function (tab) { tab.classList.toggle("active", tab.dataset.view === name); });
     document.querySelectorAll(".view").forEach(function (view) { view.classList.toggle("active", view.id === name + "-view"); });
@@ -377,12 +441,15 @@
     });
     rows.push([], ["Payments received (" + (month || "all months") + ")"], ["Payment date", "Client", "Description", "Status", "Sale amount", "Amount received", "Current outstanding", "Notes"]);
     var paymentTotal = 0;
-    payments.forEach(function (payment) {
-      var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
-      paymentTotal += Number(payment.amount) || 0;
-      rows.push([payment.date || "Date not recorded", sale ? clientName(sale.clientId) : "Deleted client",
-        sale ? sale.description : "Deleted sale", "", "", payment.amount,
-        sale ? Math.max(0, Number(sale.amount) - Number(sale.received)) : "", payment.notes || ""]);
+    groupPayments(payments).forEach(function (group) {
+      var sale = group.sales[0];
+      var currentOutstanding = group.sales.reduce(function (sum, item) {
+        return sum + Math.max(0, Number(item.amount) - Number(item.received));
+      }, 0);
+      paymentTotal += group.amount;
+      rows.push([group.date || "Date not recorded", sale ? clientName(sale.clientId) : "Deleted client",
+        paymentDescription(group), "", "", group.amount,
+        group.sales.length ? currentOutstanding : "", group.notes]);
     });
     rows.push(["", "", "", "", "", "Total payments received", paymentTotal, ""]);
     return rows;
@@ -413,11 +480,14 @@
       rows.push(["Sale", sale.date, clientName(sale.clientId), sale.description, sale.amount, "",
         Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
     });
-    payments.forEach(function (payment) {
-      var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
-      rows.push(["Payment", payment.date || "Date not recorded", sale ? clientName(sale.clientId) : "Deleted client",
-        sale ? sale.description : "Deleted sale", "", payment.amount,
-        sale ? Math.max(0, Number(sale.amount) - Number(sale.received)) : "", payment.notes || ""]);
+    groupPayments(payments).forEach(function (group) {
+      var sale = group.sales[0];
+      var currentOutstanding = group.sales.reduce(function (sum, item) {
+        return sum + Math.max(0, Number(item.amount) - Number(item.received));
+      }, 0);
+      rows.push(["Payment", group.date || "Date not recorded", sale ? clientName(sale.clientId) : "Deleted client",
+        paymentDescription(group), "", group.amount,
+        group.sales.length ? currentOutstanding : "", group.notes]);
     });
     return rows;
   }
@@ -436,6 +506,7 @@
   });
   document.getElementById("add-client").addEventListener("click", function () { openClientDialog(); });
   document.getElementById("add-payment").addEventListener("click", openPaymentDialog);
+  document.getElementById("add-client-collection").addEventListener("click", openClientCollectionDialog);
   document.getElementById("overview-month").addEventListener("change", renderOverview);
   document.getElementById("sales-month").addEventListener("change", renderSales);
   document.getElementById("sales-client-filter").addEventListener("change", renderSales);
@@ -525,6 +596,62 @@
     renderAll();
     document.getElementById("payment-dialog").close();
   });
+  document.getElementById("collection-client").addEventListener("change", updateCollectionOutstanding);
+  document.getElementById("client-collection-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var clientId = document.getElementById("collection-client").value;
+    var amount = Number(document.getElementById("collection-amount").value);
+    var amountCents = Math.round(amount * 100);
+    var date = document.getElementById("collection-date").value;
+    var notes = document.getElementById("collection-notes").value.trim();
+    var error = document.getElementById("collection-error");
+    var openSales = state.sales.filter(function (sale) {
+      return sale.clientId === clientId && Math.round(Number(sale.amount) * 100) > Math.round((Number(sale.received) || 0) * 100);
+    }).sort(function (a, b) {
+      return a.date.localeCompare(b.date) || (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+    });
+    var dueCents = openSales.reduce(function (sum, sale) {
+      return sum + Math.max(0, Math.round(Number(sale.amount) * 100) - Math.round((Number(sale.received) || 0) * 100));
+    }, 0);
+    if (!clientId || !date || !Number.isFinite(amount) || amountCents <= 0 || amountCents > dueCents) {
+      error.textContent = "Choose a client and enter an amount greater than zero that does not exceed their total outstanding balance.";
+      return;
+    }
+
+    var remainingCents = amountCents;
+    var allocations = [];
+    openSales.forEach(function (sale) {
+      if (remainingCents <= 0) return;
+      var saleDueCents = Math.max(0, Math.round(Number(sale.amount) * 100) - Math.round((Number(sale.received) || 0) * 100));
+      var allocatedCents = Math.min(remainingCents, saleDueCents);
+      if (allocatedCents > 0) allocations.push({ sale: sale, amountCents: allocatedCents });
+      remainingCents -= allocatedCents;
+    });
+    if (remainingCents > 0) {
+      error.textContent = "The collection could not be fully applied to the client's outstanding sales. Please review their balances and try again.";
+      return;
+    }
+
+    var receiptId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
+    allocations.forEach(function (allocation) {
+      var sale = allocation.sale;
+      var receivedCents = Math.round((Number(sale.received) || 0) * 100) + allocation.amountCents;
+      state.payments.push({
+        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(),
+        receiptId: receiptId,
+        saleId: sale.id,
+        date: date,
+        amount: allocation.amountCents / 100,
+        notes: notes,
+        createdAt: Date.now()
+      });
+      sale.received = receivedCents / 100;
+      sale.status = receivedCents >= Math.round(Number(sale.amount) * 100) ? "paid" : "partial";
+    });
+    saveState();
+    renderAll();
+    document.getElementById("client-collection-dialog").close();
+  });
   document.getElementById("client-form").addEventListener("submit", function (event) {
     event.preventDefault();
     var id = document.getElementById("client-id").value;
@@ -557,14 +684,17 @@
     }
     var deletePayment = event.target.closest("[data-delete-payment]");
     if (deletePayment && confirm("Delete this payment record? The sale balance will be updated.")) {
-      var payment = state.payments.find(function (item) { return item.id === deletePayment.dataset.deletePayment; });
-      if (payment) {
+      var receiptId = deletePayment.dataset.deletePayment;
+      var deletedPayments = state.payments.filter(function (item) { return paymentReceiptId(item) === receiptId; });
+      deletedPayments.forEach(function (payment) {
         var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
         if (sale) {
           sale.received = Math.max(0, Math.round(((Number(sale.received) || 0) - (Number(payment.amount) || 0)) * 100) / 100);
           sale.status = sale.received >= Number(sale.amount) ? "paid" : sale.received > 0 ? "partial" : "unpaid";
         }
-        state.payments = state.payments.filter(function (item) { return item.id !== payment.id; });
+      });
+      if (deletedPayments.length) {
+        state.payments = state.payments.filter(function (item) { return paymentReceiptId(item) !== receiptId; });
         saveState();
         renderAll();
       }
@@ -613,10 +743,10 @@
       rows.push(["Sale", sale.id, clientName(sale.clientId), sale.date, sale.description, "", "", "", statusLabel(sale.status),
         sale.amount, sale.received, Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
     });
-    state.payments.forEach(function (payment) {
-      var sale = state.sales.find(function (item) { return item.id === payment.saleId; });
-      rows.push(["Payment", payment.id, sale ? clientName(sale.clientId) : "Deleted client", payment.date || "",
-        sale ? sale.description : "Deleted sale", "", "", "", "", "", payment.amount, "", payment.notes || ""]);
+    groupPayments(state.payments).forEach(function (group) {
+      var sale = group.sales[0];
+      rows.push(["Payment", group.id, sale ? clientName(sale.clientId) : "Deleted client", group.date || "",
+        paymentDescription(group), "", "", "", "", "", group.amount, "", group.notes]);
     });
     downloadCsv("sales-data-backup.csv", rows);
   });

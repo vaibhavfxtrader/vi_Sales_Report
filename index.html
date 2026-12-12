@@ -83,7 +83,10 @@
     <section class="view" id="payments-view">
       <div class="page-heading">
         <div><p class="eyebrow">PAYMENT TRACKING</p><h2>Payments received</h2><p class="page-subtitle">Choose a month and client to compare sales, receipts, and balances.</p></div>
-        <button class="button button-primary" id="add-payment" type="button">＋ Record a payment</button>
+        <div class="page-heading-actions">
+          <button class="button button-outline" id="add-client-collection" type="button">＋ Record client collection</button>
+          <button class="button button-primary" id="add-payment" type="button">＋ Record a payment</button>
+        </div>
       </div>
       <div class="toolbar">
         <label class="field">Month<input id="payments-month" type="month"></label>
@@ -185,6 +188,21 @@
     </form>
   </dialog>
 
+  <dialog id="client-collection-dialog">
+    <form id="client-collection-form" method="dialog">
+      <div class="dialog-heading"><div><p class="eyebrow">MONTH-END COLLECTION</p><h2>Record client collection</h2></div><button class="icon-button" type="button" data-close-dialog aria-label="Close">×</button></div>
+      <label class="field">Client <select id="collection-client" required><option value="">Choose a client</option></select></label>
+      <p class="form-hint" id="collection-outstanding">Select a client to see their outstanding balance.</p>
+      <div class="form-row">
+        <label class="field">Received date<input id="collection-date" type="date" required></label>
+        <label class="field">Total amount received<input id="collection-amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required></label>
+      </div>
+      <label class="field">Notes<textarea id="collection-notes" rows="2" maxlength="300" placeholder="e.g. Month-end collection"></textarea></label>
+      <p class="form-error" id="collection-error" role="alert"></p>
+      <div class="dialog-actions"><button class="button button-outline" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save collection</button></div>
+    </form>
+  </dialog>
+
   <dialog id="client-dialog">
     <form id="client-form" method="dialog">
       <div class="dialog-heading"><div><p class="eyebrow">CLIENT DIRECTORY</p><h2 id="client-dialog-title">Add a client</h2></div><button class="icon-button" type="button" data-close-dialog aria-label="Close">×</button></div>
@@ -199,6 +217,6 @@
       <div class="dialog-actions"><button class="button button-outline" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save client</button></div>
     </form>
   </dialog>
-  <script src="app.js?v=monthly-collections-v1"></script>
+  <script src="app.js?v=monthly-collections-v2"></script>
 </body>
 </html>
