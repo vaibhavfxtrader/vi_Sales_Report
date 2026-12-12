@@ -193,8 +193,12 @@
       .sort(function (a, b) { return (b.date || "").localeCompare(a.date || ""); });
   }
 
+  function saleLabel(sale) {
+    return sale && sale.slipNumber ? "Slip #" + sale.slipNumber : "Sale without a slip number";
+  }
+
   function paymentDescription(group) {
-    if (group.sales.length === 1) return group.sales[0].description;
+    if (group.sales.length === 1) return saleLabel(group.sales[0]);
     if (group.sales.length > 1) return "Collection across " + group.sales.length + " sales";
     return "Client collection";
   }
@@ -299,7 +303,7 @@
     }).sort(function (a, b) { return b.date.localeCompare(a.date); }).forEach(function (sale) {
       var option = document.createElement("option");
       option.value = sale.id;
-      option.textContent = clientName(sale.clientId) + " — " + sale.description + " (" +
+      option.textContent = clientName(sale.clientId) + " — " + saleLabel(sale) + " (" +
         money(Math.max(0, Number(sale.amount) - (Number(sale.received) || 0))) + " due)";
       select.appendChild(option);
     });
@@ -342,7 +346,7 @@
     var recent = sales.slice(0, 6);
     document.getElementById("recent-sales").innerHTML = recent.map(function (sale) {
       return "<tr><td>" + escapeHtml(sale.date) + "</td><td>" + escapeHtml(clientName(sale.clientId)) + "</td><td>" +
-        escapeHtml(sale.description) + "</td><td>" + statusHtml(sale.status) + '</td><td class="numeric">' + money(sale.amount) + "</td></tr>";
+        escapeHtml(sale.slipNumber || "—") + "</td><td>" + statusHtml(sale.status) + '</td><td class="numeric">' + money(sale.amount) + "</td></tr>";
     }).join("");
     showEmpty("recent-empty", recent.length === 0);
   }
@@ -354,8 +358,8 @@
       var actions = canEditData()
         ? '<td><button class="row-action danger editor-only" data-delete-sale="' + escapeHtml(sale.id) + '" type="button">Delete</button></td>'
         : "<td></td>";
-      return "<tr><td>" + escapeHtml(sale.date) + "</td><td>" + escapeHtml(clientName(sale.clientId)) + "</td><td>" +
-        escapeHtml(sale.description) + "</td><td>" + statusHtml(sale.status) + '</td><td class="numeric">' + money(sale.amount) +
+      return "<tr><td>" + escapeHtml(sale.date) + "</td><td>" + escapeHtml(sale.slipNumber || "—") + "</td><td>" + escapeHtml(clientName(sale.clientId)) + "</td><td>" +
+        statusHtml(sale.status) + '</td><td class="numeric">' + money(sale.amount) +
         "</td>" + actions + "</tr>";
     }).join("");
     showEmpty("sales-empty", sales.length === 0);
@@ -816,9 +820,9 @@
     var clientId = document.getElementById("report-client-filter").value;
     var sales = filteredSales(month, clientId);
     var payments = filteredPayments(month, clientId);
-    var rows = [["Date", "Client", "Description", "Status", "Sale amount", "Received", "Outstanding", "Notes"]];
+    var rows = [["Date", "Slip no.", "Client", "Status", "Sale amount", "Received", "Outstanding", "Notes"]];
     sales.forEach(function (sale) {
-      rows.push([sale.date, clientName(sale.clientId), sale.description, statusLabel(sale.status), sale.amount, sale.received,
+      rows.push([sale.date, sale.slipNumber || "", clientName(sale.clientId), statusLabel(sale.status), sale.amount, sale.received,
         Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
     });
     rows.push([], ["Payments received (" + (month || "all months") + ")"], ["Payment date", "Client", "Description", "Status", "Sale amount", "Amount received", "Current outstanding", "Notes"]);
@@ -867,10 +871,10 @@
       ["Overall due through selected month", overallDue],
       ["Collection rate on selected-month sales", salesTotal > 0 ? (receivedAgainstSales / salesTotal * 100).toFixed(1) + "%" : "—"],
       [],
-      ["Record type", "Date", "Client", "Description", "Sale amount", "Payment received", "Current outstanding", "Notes"]
+      ["Record type", "Date", "Slip no.", "Client", "Sale amount", "Payment received", "Current outstanding", "Notes"]
     ];
     sales.forEach(function (sale) {
-      rows.push(["Sale", sale.date, clientName(sale.clientId), sale.description, sale.amount, "",
+      rows.push(["Sale", sale.date, sale.slipNumber || "", clientName(sale.clientId), sale.amount, "",
         Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
     });
     groupPayments(payments).forEach(function (group) {
@@ -878,8 +882,9 @@
       var currentOutstanding = group.sales.reduce(function (sum, item) {
         return sum + Math.max(0, Number(item.amount) - Number(item.received));
       }, 0);
-      rows.push(["Payment", group.date || "Date not recorded", sale ? clientName(sale.clientId) : "Deleted client",
-        paymentDescription(group), "", group.amount,
+      var slipNumbers = group.sales.map(function (item) { return item.slipNumber; }).filter(Boolean);
+      rows.push(["Payment", group.date || "Date not recorded", slipNumbers.length === 1 ? slipNumbers[0] : "",
+        sale ? clientName(sale.clientId) : "Deleted client", "", group.amount,
         group.sales.length ? currentOutstanding : "", group.notes]);
     });
     return rows;
@@ -942,10 +947,10 @@
       id: saleId,
       clientId: document.getElementById("sale-client").value,
       date: document.getElementById("sale-date").value,
+      slipNumber: document.getElementById("sale-slip-number").value.trim(),
       amount: amount,
       received: received,
       status: status,
-      description: document.getElementById("sale-description").value.trim(),
       notes: document.getElementById("sale-notes").value.trim(),
       createdAt: Date.now()
     };
@@ -1136,12 +1141,12 @@
   });
   document.getElementById("payment-sale").addEventListener("change", updatePaymentAmountLimit);
   document.getElementById("export-all").addEventListener("click", function () {
-    var rows = [["Record type", "ID", "Client", "Date", "Name or description", "Phone", "Email", "Address", "Status", "Amount", "Received", "Outstanding", "Notes"]];
+    var rows = [["Record type", "ID", "Client", "Date", "Slip no. or description", "Phone", "Email", "Address", "Status", "Amount", "Received", "Outstanding", "Notes"]];
     state.clients.forEach(function (client) {
       rows.push(["Client", client.id, client.name, "", "", client.phone, client.email, client.address, "", "", "", "", client.notes]);
     });
     state.sales.forEach(function (sale) {
-      rows.push(["Sale", sale.id, clientName(sale.clientId), sale.date, sale.description, "", "", "", statusLabel(sale.status),
+      rows.push(["Sale", sale.id, clientName(sale.clientId), sale.date, sale.slipNumber || "", "", "", "", statusLabel(sale.status),
         sale.amount, sale.received, Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
     });
     groupPayments(state.payments).forEach(function (group) {
