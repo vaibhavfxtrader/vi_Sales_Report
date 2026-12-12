@@ -5,7 +5,6 @@
   var state = loadState();
   var tesseractLoadPromise = null;
   var initialLocalState = cloneAppData(state);
-  var pendingScanClientName = "";
   var sharedConfig = window.SALES_APP_CONFIG || {};
   var sharedMode = Boolean(sharedConfig.supabaseUrl && sharedConfig.supabasePublishableKey);
   var supabaseClient = null;
@@ -322,25 +321,6 @@
     return String(year).padStart(4, "0") + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
   }
 
-  function cleanScannedClientName(text) {
-    return String(text || "")
-      .replace(/\bclient\s*name\b.*$/i, "")
-      .replace(/[.·_]{2,}/g, " ")
-      .replace(/^[\s.:=_-]+|[\s.:=_-]+$/g, "")
-      .replace(/[^A-Za-z0-9 &'’-]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function parseAmountFromSlipLine(line) {
-    var matches = String(line).match(/\d[\d,]*(?:\.\d{1,2})?/g);
-    if (!matches) return 0;
-    return matches.reduce(function (best, candidate) {
-      var value = Number(candidate.replace(/,/g, ""));
-      return Number.isFinite(value) && value > best ? value : best;
-    }, 0);
-  }
-
   function parseScannedSaleSlip(text) {
     var normalizedText = String(text || "").replace(/\r/g, "\n");
     var slipMatch = normalizedText.match(/(?:slip\s*(?:no\.?|number)|\bno\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]{0,19})/i);
@@ -356,23 +336,17 @@
         : scannedDateToIso(dateMatch[3], dateMatch[2], dateMatch[1]);
     }
 
-    var clientMatch = normalizedText.match(/\bfrom\s*\/?\s*to\b\s*[:.-]*[ \t]*([^\n]*)/i);
-    var clientNameFromSlip = cleanScannedClientName(clientMatch ? clientMatch[1] : "");
-    if (/^client\b/i.test(clientNameFromSlip) || clientNameFromSlip.length < 3) {
-      var clientLine = normalizedText.split("\n").find(function (line) { return /\bclient\s*name\b/i.test(line); });
-      clientNameFromSlip = cleanScannedClientName(clientLine || "");
-    }
+    var clientMatch = normalizedText.match(/\bfrom\s*\/?\s*to\b\s*[:.-]*([^\n]*)/i);
+    var clientNameFromSlip = clientMatch ? clientMatch[1]
+      .replace(/\bclient\s*name\b.*$/i, "")
+      .replace(/[.·_]{2,}/g, " ")
+      .replace(/^[\s.:=_-]+|[\s.:=_-]+$/g, "")
+      .replace(/[^A-Za-z0-9 &'’-]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() : "";
     if (clientNameFromSlip.replace(/[^A-Za-z0-9]/g, "").length < 3) clientNameFromSlip = "";
-
-    var amountLine = normalizedText.match(/\btotal\b[^\d\n]{0,40}([\d][\d,]*(?:\.\d{1,2})?)/i);
-    var amount = amountLine ? Number(amountLine[1].replace(/,/g, "")) : 0;
-    if (!(amount > 0)) {
-      normalizedText.split("\n").forEach(function (line) {
-        if (amount > 0 || !/\btotal\b/i.test(line)) return;
-        var lineAmount = parseAmountFromSlipLine(line);
-        if (lineAmount > 0) amount = lineAmount;
-      });
-    }
+    var amountMatch = normalizedText.match(/\btotal\b[^\d]{0,40}([\d][\d,]*(?:\.\d{1,2})?)/i);
+    var amount = amountMatch ? Number(amountMatch[1].replace(/,/g, "")) : 0;
 
     return {
       slipNumber: slipNumber,
@@ -397,10 +371,10 @@
           };
         }
         resolve({
-          slipNumber: region(0.01, 0.06, 0.34, 0.08),
-          date: region(0.58, 0.02, 0.41, 0.10),
-          client: region(0.02, 0.135, 0.58, 0.06),
-          total: region(0.62, 0.64, 0.36, 0.06)
+          slipNumber: region(0.04, 0.10, 0.34, 0.08),
+          date: region(0.68, 0.075, 0.30, 0.10),
+          client: region(0.32, 0.15, 0.40, 0.09),
+          total: region(0.63, 0.66, 0.34, 0.09)
         });
       };
       image.onerror = function () {
@@ -435,68 +409,100 @@
     return tesseractLoadPromise;
   }
 
+  function fillSaleFromScan(text, confidence) {
+    var scanned = parseScannedSaleSlip(text);
+    var details = [];
+    var matchedClient = findScannedClient(scanned.clientName);
+    if (matchedClient) {
+      document.getElementById("sale-client").value = matchedClient.id;
+      details.push("client " + matchedClient.name);
+    } else if (scanned.clientName) {
+      details.push('client "' + scanned.clientName + '" not matched');
+    } else {
+      details.push("client not detected");
+    }
+    if (scanned.date) {
+      document.getElementById("sale-date").value = scanned.date;
+      details.push("date " + scanned.date);
+    } else {
+      details.push("date not detected; today's date kept");
+    }
+    if (scanned.slipNumber) {
+      document.getElementById("sale-slip-number").value = scanned.slipNumber;
+      details.push("slip #" + scanned.slipNumber);
+    } else {
+      details.push("slip number not detected");
+    }
+    if (scanned.amount) {
+      document.getElementById("sale-amount").value = scanned.amount.toFixed(2);
+      details.push("total " + money(scanned.amount));
+    } else {
+      details.push("total not detected");
+    }
+    if (!document.getElementById("sale-description").value.trim()) {
+      document.getElementById("sale-description").value = scanned.slipNumber
+        ? "Sale slip #" + scanned.slipNumber
+        : "Scanned sale slip";
+    }
+    var confidenceText = Number.isFinite(confidence) ? " OCR confidence: " + Math.round(confidence) + "%." : "";
+    document.getElementById("sale-scan-status").textContent =
+      "Scan complete. " + details.join("; ") + "." + confidenceText + " Check the values before saving.";
+  }
+
   async function recognizeSaleSlip(file) {
     var scanButton = document.getElementById("sale-scan-button");
     var pageScanButton = document.getElementById("scan-sale-slip");
-    var newSaleButton = document.getElementById("new-sale-scan");
     var worker = null;
     scanButton.disabled = true;
     if (pageScanButton) pageScanButton.disabled = true;
-    if (newSaleButton) newSaleButton.disabled = true;
     document.getElementById("sale-scan-status").textContent = "Loading on-device text recognition…";
     try {
       var tesseract = await loadTesseract();
       document.getElementById("sale-scan-status").textContent = "Reading the slip on this device…";
-      var preparedFile = await prepareSaleSlipImage(file);
-      var regions = await getSaleSlipRegions(preparedFile).catch(function (error) {
-        console.error("Could not measure the slip photo; reading the whole page only.", error);
-        return null;
-      });
       worker = await tesseract.createWorker("eng");
-      var result = await worker.recognize(preparedFile);
+      var result = await worker.recognize(file);
+      var regions = await getSaleSlipRegions(file);
       var fields = parseScannedSaleSlip(result.data.text);
-      if (!regions) {
-        reportScannedSaleSlip(fields, result.data.confidence);
-        return;
-      }
-
       await worker.setParameters({
         tessedit_pageseg_mode: tesseract.PSM.SINGLE_LINE,
         tessedit_char_whitelist: "0123456789"
       });
-      var slipResult = await worker.recognize(preparedFile, { rectangle: regions.slipNumber });
+      var slipResult = await worker.recognize(file, { rectangle: regions.slipNumber });
       var slipDigits = slipResult.data.text.match(/\d{1,20}/);
       if (slipDigits) fields.slipNumber = slipDigits[0];
-
-      await worker.setParameters({
-        tessedit_pageseg_mode: tesseract.PSM.RAW_LINE,
-        tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz &'.-_"
-      });
-      var clientResult = await worker.recognize(preparedFile, { rectangle: regions.client });
-      var scannedClient = cleanScannedClientName(clientResult.data.text);
-      if (scannedClient.replace(/[^A-Za-z0-9]/g, "").length >= 3) fields.clientName = scannedClient;
-
-      await worker.setParameters({
-        tessedit_pageseg_mode: tesseract.PSM.RAW_LINE,
-        tessedit_char_whitelist: "0123456789"
-      });
-      var dateResult = await worker.recognize(preparedFile, { rectangle: regions.date });
-      var dateDigits = dateResult.data.text.match(/\d+/g);
-      var dateFields = dateDigits ? parseScannedSaleSlip(dateDigits.join("/")) : { date: "" };
-      if (dateFields.date) fields.date = dateFields.date;
-
       await worker.setParameters({
         tessedit_pageseg_mode: tesseract.PSM.SINGLE_LINE,
-        tessedit_char_whitelist: "0123456789,/."
+        tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz "
       });
-      var totalResult = await worker.recognize(preparedFile, { rectangle: regions.total });
-      var scannedAmount = parseAmountFromSlipLine(totalResult.data.text);
-      if (scannedAmount > 0) fields.amount = scannedAmount;
-
-      reportScannedSaleSlip(fields, result.data.confidence);
+      var clientResult = await worker.recognize(file, { rectangle: regions.client });
+      var scannedClient = clientResult.data.text.replace(/[^A-Za-z &'’-]/g, " ").replace(/\s+/g, " ").trim();
+      if (scannedClient.length >= 3) fields.clientName = scannedClient;
+      await worker.setParameters({
+        tessedit_pageseg_mode: tesseract.PSM.SINGLE_LINE,
+        tessedit_char_whitelist: "0123456789/.-"
+      });
+      var dateResult = await worker.recognize(file, { rectangle: regions.date });
+      var dateFields = parseScannedSaleSlip(dateResult.data.text);
+      if (dateFields.date) fields.date = dateFields.date;
+      await worker.setParameters({
+        tessedit_pageseg_mode: tesseract.PSM.SINGLE_LINE,
+        tessedit_char_whitelist: "0123456789,."
+      });
+      var totalResult = await worker.recognize(file, { rectangle: regions.total });
+      var totalMatch = totalResult.data.text.match(/\d[\d,]*(?:\.\d{1,2})?/);
+      var scannedAmount = totalMatch ? Number(totalMatch[0].replace(/,/g, "")) : 0;
+      if (Number.isFinite(scannedAmount) && scannedAmount > 0) fields.amount = scannedAmount;
+      fillSaleFromScan(
+        (fields.slipNumber ? "No. " + fields.slipNumber + "\n" : "") +
+          (fields.date ? "Date " + fields.date + "\n" : "") +
+          (fields.clientName ? "From/To " + fields.clientName + "\n" : "") +
+          (fields.amount ? "TOTAL " + fields.amount : ""),
+        result.data.confidence
+      );
     } catch (error) {
       console.error("Could not scan the sale slip.", error);
-      reportScannedSaleSlip({ slipNumber: "", date: "", clientName: "", amount: 0 }, NaN);
+      document.getElementById("sale-scan-status").textContent =
+        "Could not read this photo. Check your internet connection and try a clearer, well-lit image, or enter the details manually.";
     } finally {
       if (worker) {
         try {
@@ -507,18 +513,8 @@
       }
       scanButton.disabled = false;
       if (pageScanButton) pageScanButton.disabled = false;
-      if (newSaleButton) newSaleButton.disabled = false;
     }
   }
-
-  function reportScannedSaleSlip(fields, confidence) {
-    var scan = { slipNumber: fields.slipNumber, date: fields.date, clientName: fields.clientName, amount: fields.amount };
-    var applied = applyScannedSaleSlip(scan);
-    var confidenceText = Number.isFinite(confidence) ? " OCR confidence: " + Math.round(confidence) + "%." : "";
-    document.getElementById("sale-scan-status").textContent =
-      "Scan complete. " + applied.details.join("; ") + "." + confidenceText + " Check the values before saving.";
-  }
-
 
   function fillOutstandingSalesSelect(select) {
     var selected = select.value;
@@ -931,16 +927,20 @@
     }, 30000);
   }
 
-  function openSaleDialog(scanned) {
+  function openSaleDialog() {
     if (!requireEditAccess()) return false;
+    if (!state.clients.length) {
+      alert("Add a client first, then you can record a sale.");
+      openView("clients");
+      openClientDialog();
+      return false;
+    }
     document.getElementById("sale-form").reset();
     document.getElementById("sale-date").value = today.toISOString().slice(0, 10);
     document.getElementById("sale-received").value = "0.00";
     document.getElementById("sale-error").textContent = "";
     document.getElementById("sale-scan-status").textContent = "The photo is processed on this device. Review all fields before saving.";
     fillClientSelect(document.getElementById("sale-client"), false);
-    pendingScanClientName = "";
-    if (scanned) applyScannedSaleSlip(scanned);
     document.getElementById("sale-dialog").showModal();
     return true;
   }
@@ -948,136 +948,6 @@
   function startSaleSlipScan() {
     if (!document.getElementById("sale-dialog").open && !openSaleDialog()) return;
     document.getElementById("sale-slip-image").click();
-  }
-
-  function newSaleFromSlip() {
-    if (openSaleDialog()) document.getElementById("sale-slip-image").click();
-  }
-
-  function roundCents(value) {
-    return Math.round((Number(value) || 0) * 100) / 100;
-  }
-
-  function applyScannedSaleSlip(scanned) {
-    var details = [];
-    var receivedInput = document.getElementById("sale-received");
-    var matchedClient = findScannedClient(scanned.clientName);
-    var newClientName = "";
-    if (matchedClient) {
-      var clientSelect = document.getElementById("sale-client");
-      if (!Array.from(clientSelect.options).some(function (option) { return option.value === matchedClient.id; })) {
-        fillClientSelect(clientSelect, false);
-      }
-      clientSelect.value = matchedClient.id;
-      details.push("client " + matchedClient.name);
-    } else if (scanned.clientName) {
-      newClientName = scanned.clientName;
-      details.push('client "' + scanned.clientName + '" will be added when you save');
-    } else {
-      details.push("client not detected");
-    }
-
-    if (scanned.date) {
-      document.getElementById("sale-date").value = scanned.date;
-      details.push("date " + scanned.date);
-    } else {
-      details.push("date not detected; today's date kept");
-    }
-
-    if (scanned.slipNumber) {
-      document.getElementById("sale-slip-number").value = scanned.slipNumber;
-      details.push("slip #" + scanned.slipNumber);
-    } else {
-      details.push("slip number not detected");
-    }
-
-    if (scanned.amount) {
-      var amountInput = document.getElementById("sale-amount");
-      amountInput.value = scanned.amount.toFixed(2);
-      details.push("total " + money(scanned.amount));
-      if (receivedInput.value !== "0.00" && receivedInput.value !== "") {
-        receivedInput.value = roundCents(Math.min(Number(receivedInput.value) || 0, scanned.amount)).toFixed(2);
-      }
-    } else {
-      var keptAmount = roundCents(document.getElementById("sale-amount").value);
-      if (keptAmount > 0) details.push("total " + money(keptAmount) + " kept");
-      else details.push("total not detected");
-    }
-
-    var descriptionInput = document.getElementById("sale-description");
-    if (!descriptionInput.value || /\bScanned sale slip\b/i.test(descriptionInput.value)) {
-      descriptionInput.value = scanned.slipNumber ? "Sale slip #" + scanned.slipNumber : "Scanned sale slip";
-    }
-
-    pendingScanClientName = newClientName;
-    return { details: details, newClientName: newClientName };
-  }
-
-  function readSlipImage(file) {
-    return new Promise(function (resolve) {
-      var image = new Image();
-      var imageUrl = URL.createObjectURL(file);
-      image.onload = function () {
-        URL.revokeObjectURL(imageUrl);
-        resolve(image);
-      };
-      image.onerror = function () {
-        URL.revokeObjectURL(imageUrl);
-        resolve(null);
-      };
-      image.src = imageUrl;
-    });
-  }
-
-  // Busy phones often save huge or sideways photos; normalise them so the OCR pass stays quick.
-  function prepareSaleSlipImage(file) {
-    return readSlipImage(file).then(function (image) {
-      if (!image) return file;
-      var maxSide = 2400;
-      var failsOnCanvas = !image.naturalWidth || !image.naturalHeight;
-      var scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
-      var canvas = failsOnCanvas ? null : document.createElement("canvas");
-      var context = canvas ? canvas.getContext("2d") : null;
-      if (!context) return file;
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-      context.filter = "grayscale(1) contrast(1.35)";
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      return new Promise(function (resolve) {
-        try {
-          canvas.toBlob(function (blob) { resolve(blob || file); }, "image/jpeg", 0.92);
-        } catch (error) {
-          console.error("Could not prepare the slip image.", error);
-          resolve(file);
-        }
-      });
-    }).catch(function (error) {
-      console.error("Could not open the slip image.", error);
-      return file;
-    });
-  }
-
-  function settleScannedClient(scan) {
-    if (!scan.newClientName) return "";
-    var client = {
-      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(),
-      name: scan.newClientName,
-      phone: "",
-      email: "",
-      address: "",
-      notes: "Added from a scanned sale slip"
-    };
-    state.clients.push(client);
-    saveState();
-    renderAll();
-    var clientSelect = document.getElementById("sale-client");
-    var option = document.createElement("option");
-    option.value = client.id;
-    option.textContent = client.name;
-    clientSelect.appendChild(option);
-    clientSelect.value = client.id;
-    scan.details.push("save this sale to keep the client");
-    return client.id;
   }
 
   function openClientDialog(client) {
@@ -1259,7 +1129,6 @@
     button.addEventListener("click", openSaleDialog);
   });
   document.getElementById("scan-sale-slip").addEventListener("click", startSaleSlipScan);
-  document.getElementById("new-sale-scan").addEventListener("click", newSaleFromSlip);
   document.getElementById("sale-scan-button").addEventListener("click", function () {
     document.getElementById("sale-slip-image").click();
   });
@@ -1282,10 +1151,6 @@
   document.getElementById("add-payment").addEventListener("click", openPaymentDialog);
   document.getElementById("add-client-collection").addEventListener("click", openClientCollectionDialog);
   document.getElementById("overview-month").addEventListener("change", renderOverview);
-  document.getElementById("sale-client").addEventListener("change", function () { pendingScanClientName = ""; });
-  document.querySelectorAll("#sale-dialog [data-close-dialog]").forEach(function (button) {
-    button.addEventListener("click", function () { pendingScanClientName = ""; });
-  });
   document.getElementById("sales-month").addEventListener("change", renderSales);
   document.getElementById("sales-client-filter").addEventListener("change", renderSales);
   document.getElementById("payments-month").addEventListener("change", renderPayments);
@@ -1322,17 +1187,10 @@
       return;
     }
     var status = received >= amount ? "paid" : received > 0 ? "partial" : "unpaid";
-    var clientId = document.getElementById("sale-client").value;
-    if (!clientId && pendingScanClientName) clientId = settleScannedClient({ newClientName: pendingScanClientName, details: [] });
-    if (!clientId) {
-      error.textContent = "Choose a client, or scan a slip with a client name on it.";
-      return;
-    }
-    pendingScanClientName = "";
     var saleId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
     var sale = {
       id: saleId,
-      clientId: clientId,
+      clientId: document.getElementById("sale-client").value,
       date: document.getElementById("sale-date").value,
       slipNumber: document.getElementById("sale-slip-number").value.trim(),
       amount: amount,
