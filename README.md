@@ -12,7 +12,7 @@ The shared workspace uses Supabase Auth and a shared database. To configure a Su
 
 1. Run `supabase/schema.sql` in the Supabase SQL Editor.
 2. In Authentication → URL Configuration, set the Site URL to the hosted app URL and allow that URL as a redirect.
-3. Deploy the `create-user` Edge Function in `supabase/functions/create-user`. Keep the Supabase service-role key in the function's server-side secrets only; never put it in `supabase-config.js`.
+3. Deploy the `create-user` Edge Function in `supabase/functions/create-user`. It handles host-authorized account creation and removal. Keep the Supabase service-role key in the function's server-side secrets only; never put it in `supabase-config.js`.
 4. Invite the host's email from Authentication → Users. After accepting the invite, use **Set or reset password** on the website to choose a password. Promote the host once in SQL Editor with:
 
    ```sql
@@ -21,10 +21,10 @@ The shared workspace uses Supabase Auth and a shared database. To configure a Su
    where lower(email) = lower('host@example.com');
    ```
 
-5. The host can sign in and create Viewer or Editor accounts from the website's **Access** tab. Viewers can read shared records; Editors can add and update them.
+5. The host can sign in and create Viewer or Editor accounts from the website's **Access** tab. Viewers can read shared records; Editors can add and update them. Passwords cannot be retrieved after account creation; the host can send a reset email so a team member can choose a new password. The host can also remove a Viewer or Editor account, which deletes its login and revokes workspace access. Owner accounts cannot be removed from this screen.
 6. On the host's phone, sign in and choose **Import this device's data** to seed an empty shared workspace. Only that browser's saved data is imported; data on other devices is not merged automatically.
 
-The browser config contains only the Supabase project URL and publishable key. Row-level security protects shared records; never commit a service-role key or account password.
+The browser config contains only the Supabase project URL and publishable key. Row-level security protects shared records; never commit a service-role key or account password. Temporary passwords are visible only while the host is creating an account; share them securely.
 
 ## Run it
 

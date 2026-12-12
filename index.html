@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172b4d">
   <title>SALE OF VI</title>
-  <link rel="stylesheet" href="styles.css?v=mobile-ux-1">
+  <link rel="stylesheet" href="styles.css?v=team-access-1">
 </head>
 <body>
   <header class="topbar app-only" id="app-header">
@@ -203,16 +203,23 @@
       </div>
       <div class="access-grid">
         <div class="content-card">
-          <div class="card-heading"><div><h3>Team accounts</h3><p>Only the host can manage roles.</p></div></div>
-          <div class="table-wrap"><table><thead><tr><th>Name / email</th><th>Role</th><th>Change access</th></tr></thead><tbody id="members-table"></tbody></table></div>
+          <div class="card-heading"><div><h3>Team accounts</h3><p>Passwords are private. Send a reset link or remove an account here.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Name / email</th><th>Role</th><th>Change access</th><th>Account actions</th></tr></thead><tbody id="members-table"></tbody></table></div>
           <p class="empty-state" id="members-empty">No other accounts have been added.</p>
+          <p class="member-feedback" id="members-feedback" role="status" aria-live="polite"></p>
         </div>
         <div class="content-card">
           <div class="card-heading"><div><h3>Create account</h3><p>Set login details and access level.</p></div></div>
           <form id="create-user-form" class="access-form">
             <label class="field">Name<input id="new-user-name" maxlength="100" required></label>
             <label class="field">Email<input id="new-user-email" type="email" autocomplete="off" required></label>
-            <label class="field">Temporary password<input id="new-user-password" type="password" minlength="12" autocomplete="new-password" required><span class="field-help">Use at least 12 characters. Share it securely with the new user.</span></label>
+            <label class="field">Temporary password
+              <span class="password-input-row">
+                <input id="new-user-password" type="password" minlength="12" autocomplete="new-password" required>
+                <button class="button button-outline" id="toggle-new-user-password" type="button" aria-controls="new-user-password" aria-pressed="false">Show</button>
+              </span>
+              <span class="field-help">Use at least 12 characters. Share it securely; existing passwords cannot be viewed later.</span>
+            </label>
             <label class="field">Access
               <select id="new-user-role"><option value="viewer">Viewer — view records</option><option value="editor">Editor — add and update records</option></select>
             </label>

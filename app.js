@@ -635,9 +635,14 @@
             : '<select class="member-role" data-member-id="' + escapeHtml(member.user_id) + '">' +
               '<option value="viewer"' + (member.role === "viewer" ? " selected" : "") + ">Viewer</option>" +
               '<option value="editor"' + (member.role === "editor" ? " selected" : "") + ">Editor</option></select>";
+          var accountActions = '<div class="member-actions">' +
+            '<button class="button button-outline member-reset" type="button" data-member-email="' + escapeHtml(member.email) + '">Send reset link</button>' +
+            (member.role === "owner" ? "" :
+              '<button class="button button-danger member-remove" type="button" data-member-id="' + escapeHtml(member.user_id) + '">Remove</button>') +
+            "</div>";
           return "<tr><td>" + escapeHtml(member.display_name || member.email) + "<br><span class=\"field-help\">" +
             escapeHtml(member.email) + "</span></td><td>" + escapeHtml(member.role) + "</td><td>" +
-            roleControl + "</td></tr>";
+            roleControl + "</td><td>" + accountActions + "</td></tr>";
         }).join("");
         showEmpty("members-empty", otherMembers.length === 0);
       }).catch(function (error) {
@@ -1259,6 +1264,54 @@
         loadMembers();
       });
   });
+  document.getElementById("members-table").addEventListener("click", function (event) {
+    if (workspaceRole !== "owner") return;
+    var resetButton = event.target.closest(".member-reset");
+    if (resetButton) {
+      var email = resetButton.dataset.memberEmail;
+      var feedback = document.getElementById("members-feedback");
+      resetButton.disabled = true;
+      feedback.textContent = "";
+      supabaseClient.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin + window.location.pathname
+      }).then(function (result) {
+        if (result.error) throw result.error;
+        feedback.textContent = "Password reset email sent to " + email + ".";
+      }).catch(function (error) {
+        console.error("Could not send a team password reset email.", error);
+        feedback.textContent = "Could not send the reset email. Check the connection and try again.";
+      }).then(function () {
+        resetButton.disabled = false;
+      });
+      return;
+    }
+
+    var removeButton = event.target.closest(".member-remove");
+    if (!removeButton) return;
+    var memberId = removeButton.dataset.memberId;
+    if (!confirm("Remove this team account? Its login will be deleted and it will lose workspace access.")) return;
+    var memberFeedback = document.getElementById("members-feedback");
+    removeButton.disabled = true;
+    memberFeedback.textContent = "";
+    supabaseClient.functions.invoke("create-user", {
+      body: { action: "remove", userId: memberId }
+    }).then(function (result) {
+      if (result.error) throw result.error;
+      memberFeedback.textContent = "The team account was removed.";
+      return loadMembers();
+    }).catch(function (error) {
+      console.error("Could not remove the workspace account.", error);
+      memberFeedback.textContent = "Could not remove the account. Refresh and try again.";
+      removeButton.disabled = false;
+    });
+  });
+  document.getElementById("toggle-new-user-password").addEventListener("click", function () {
+    var passwordInput = document.getElementById("new-user-password");
+    var showPassword = passwordInput.type === "password";
+    passwordInput.type = showPassword ? "text" : "password";
+    this.textContent = showPassword ? "Hide" : "Show";
+    this.setAttribute("aria-pressed", String(showPassword));
+  });
   document.getElementById("create-user-form").addEventListener("submit", function (event) {
     event.preventDefault();
     if (workspaceRole !== "owner") {
@@ -1284,6 +1337,10 @@
     }).then(function (result) {
       if (result.error) throw result.error;
       document.getElementById("create-user-form").reset();
+      document.getElementById("new-user-password").type = "password";
+      document.getElementById("toggle-new-user-password").textContent = "Show";
+      document.getElementById("toggle-new-user-password").setAttribute("aria-pressed", "false");
+      document.getElementById("members-feedback").textContent = "Account created. Share its temporary password securely.";
       return loadMembers();
     }).catch(function (createError) {
       console.error("Could not create the workspace account.", createError);
