@@ -3,6 +3,7 @@
 
   var STORAGE_KEY = "monthly-sales-manager-v1";
   var state = loadState();
+  var tesseractLoadPromise = null;
   var initialLocalState = cloneAppData(state);
   var sharedConfig = window.SALES_APP_CONFIG || {};
   var sharedMode = Boolean(sharedConfig.supabaseUrl && sharedConfig.supabasePublishableKey);
@@ -291,6 +292,230 @@
     if (state.clients.some(function (client) { return client.id === selected; })) select.value = selected;
   }
 
+  function normalizeClientName(name) {
+    return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  }
+
+  function findScannedClient(name) {
+    var normalized = normalizeClientName(name);
+    if (!normalized) return null;
+    var exactMatches = state.clients.filter(function (client) {
+      return normalizeClientName(client.name) === normalized;
+    });
+    if (exactMatches.length === 1) return exactMatches[0];
+    if (exactMatches.length > 1 || normalized.length < 4) return null;
+    var partialMatches = state.clients.filter(function (client) {
+      var candidate = normalizeClientName(client.name);
+      return candidate.indexOf(normalized) === 0 || normalized.indexOf(candidate) === 0;
+    });
+    return partialMatches.length === 1 ? partialMatches[0] : null;
+  }
+
+  function scannedDateToIso(year, month, day) {
+    year = Number(year);
+    month = Number(month);
+    day = Number(day);
+    if (year < 100) year += 2000;
+    var date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return "";
+    return String(year).padStart(4, "0") + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+  }
+
+  function parseScannedSaleSlip(text) {
+    var normalizedText = String(text || "").replace(/\r/g, "\n");
+    var slipMatch = normalizedText.match(/(?:slip\s*(?:no\.?|number)|\bno\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]{0,19})/i);
+    var slipNumber = slipMatch ? slipMatch[1].replace(/[./-]+$/, "") : "";
+    if (/^(FROM|TO|DATE|TOTAL|SLIP|NO)$/i.test(slipNumber)) slipNumber = "";
+
+    var dateMatch = normalizedText.match(/\b(20\d{2})[\/.-](\d{1,2})[\/.-](\d{1,2})\b/) ||
+      normalizedText.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/);
+    var date = "";
+    if (dateMatch) {
+      date = dateMatch[0].match(/^20\d{2}/)
+        ? scannedDateToIso(dateMatch[1], dateMatch[2], dateMatch[3])
+        : scannedDateToIso(dateMatch[3], dateMatch[2], dateMatch[1]);
+    }
+
+    var clientMatch = normalizedText.match(/\bfrom\s*\/?\s*to\b\s*[:.-]*([^\n]*)/i);
+    var clientNameFromSlip = clientMatch ? clientMatch[1]
+      .replace(/\bclient\s*name\b.*$/i, "")
+      .replace(/[.·_]{2,}/g, " ")
+      .replace(/^[\s.:=_-]+|[\s.:=_-]+$/g, "")
+      .replace(/[^A-Za-z0-9 &'’-]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() : "";
+    if (clientNameFromSlip.replace(/[^A-Za-z0-9]/g, "").length < 3) clientNameFromSlip = "";
+    var amountMatch = normalizedText.match(/\btotal\b[^\d]{0,40}([\d][\d,]*(?:\.\d{1,2})?)/i);
+    var amount = amountMatch ? Number(amountMatch[1].replace(/,/g, "")) : 0;
+
+    return {
+      slipNumber: slipNumber,
+      date: date,
+      clientName: clientNameFromSlip,
+      amount: Number.isFinite(amount) && amount > 0 ? amount : 0
+    };
+  }
+
+  function getSaleSlipRegions(file) {
+    return new Promise(function (resolve, reject) {
+      var image = new Image();
+      var imageUrl = URL.createObjectURL(file);
+      image.onload = function () {
+        URL.revokeObjectURL(imageUrl);
+        function region(x, y, width, height) {
+          return {
+            left: Math.round(image.naturalWidth * x),
+            top: Math.round(image.naturalHeight * y),
+            width: Math.round(image.naturalWidth * width),
+            height: Math.round(image.naturalHeight * height)
+          };
+        }
+        resolve({
+          slipNumber: region(0.04, 0.10, 0.34, 0.08),
+          date: region(0.68, 0.075, 0.30, 0.10),
+          client: region(0.32, 0.15, 0.40, 0.09),
+          total: region(0.63, 0.66, 0.34, 0.09)
+        });
+      };
+      image.onerror = function () {
+        URL.revokeObjectURL(imageUrl);
+        reject(new Error("The selected image could not be opened."));
+      };
+      image.src = imageUrl;
+    });
+  }
+
+  function loadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (tesseractLoadPromise) return tesseractLoadPromise;
+    tesseractLoadPromise = new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+      script.async = true;
+      script.onload = function () {
+        if (window.Tesseract) {
+          resolve(window.Tesseract);
+          return;
+        }
+        tesseractLoadPromise = null;
+        reject(new Error("The OCR library did not initialize."));
+      };
+      script.onerror = function () {
+        tesseractLoadPromise = null;
+        reject(new Error("The OCR library could not be downloaded."));
+      };
+      document.head.appendChild(script);
+    });
+    return tesseractLoadPromise;
+  }
+
+  function fillSaleFromScan(text, confidence) {
+    var scanned = parseScannedSaleSlip(text);
+    var details = [];
+    var matchedClient = findScannedClient(scanned.clientName);
+    if (matchedClient) {
+      document.getElementById("sale-client").value = matchedClient.id;
+      details.push("client " + matchedClient.name);
+    } else if (scanned.clientName) {
+      details.push('client "' + scanned.clientName + '" not matched');
+    } else {
+      details.push("client not detected");
+    }
+    if (scanned.date) {
+      document.getElementById("sale-date").value = scanned.date;
+      details.push("date " + scanned.date);
+    } else {
+      details.push("date not detected; today's date kept");
+    }
+    if (scanned.slipNumber) {
+      document.getElementById("sale-slip-number").value = scanned.slipNumber;
+      details.push("slip #" + scanned.slipNumber);
+    } else {
+      details.push("slip number not detected");
+    }
+    if (scanned.amount) {
+      document.getElementById("sale-amount").value = scanned.amount.toFixed(2);
+      details.push("total " + money(scanned.amount));
+    } else {
+      details.push("total not detected");
+    }
+    if (!document.getElementById("sale-description").value.trim()) {
+      document.getElementById("sale-description").value = scanned.slipNumber
+        ? "Sale slip #" + scanned.slipNumber
+        : "Scanned sale slip";
+    }
+    var confidenceText = Number.isFinite(confidence) ? " OCR confidence: " + Math.round(confidence) + "%." : "";
+    document.getElementById("sale-scan-status").textContent =
+      "Scan complete. " + details.join("; ") + "." + confidenceText + " Check the values before saving.";
+  }
+
+  async function recognizeSaleSlip(file) {
+    var scanButton = document.getElementById("sale-scan-button");
+    var pageScanButton = document.getElementById("scan-sale-slip");
+    var worker = null;
+    scanButton.disabled = true;
+    if (pageScanButton) pageScanButton.disabled = true;
+    document.getElementById("sale-scan-status").textContent = "Loading on-device text recognition…";
+    try {
+      var tesseract = await loadTesseract();
+      document.getElementById("sale-scan-status").textContent = "Reading the slip on this device…";
+      worker = await tesseract.createWorker("eng");
+      var result = await worker.recognize(file);
+      var regions = await getSaleSlipRegions(file);
+      var fields = parseScannedSaleSlip(result.data.text);
+      await worker.setParameters({
+        tessedit_pageseg_mode: tesseract.PSM.SINGLE_LINE,
+        tessedit_char_whitelist: "0123456789"
+      });
+      var slipResult = await worker.recognize(file, { rectangle: regions.slipNumber });
+      var slipDigits = slipResult.data.text.match(/\d{1,20}/);
+      if (slipDigits) fields.slipNumber = slipDigits[0];
+      await worker.setParameters({
+        tessedit_pageseg_mode: tesseract.PSM.SINGLE_LINE,
+        tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz "
+      });
+      var clientResult = await worker.recognize(file, { rectangle: regions.client });
+      var scannedClient = clientResult.data.text.replace(/[^A-Za-z &'’-]/g, " ").replace(/\s+/g, " ").trim();
+      if (scannedClient.length >= 3) fields.clientName = scannedClient;
+      await worker.setParameters({
+        tessedit_pageseg_mode: tesseract.PSM.SINGLE_LINE,
+        tessedit_char_whitelist: "0123456789/.-"
+      });
+      var dateResult = await worker.recognize(file, { rectangle: regions.date });
+      var dateFields = parseScannedSaleSlip(dateResult.data.text);
+      if (dateFields.date) fields.date = dateFields.date;
+      await worker.setParameters({
+        tessedit_pageseg_mode: tesseract.PSM.SINGLE_LINE,
+        tessedit_char_whitelist: "0123456789,."
+      });
+      var totalResult = await worker.recognize(file, { rectangle: regions.total });
+      var totalMatch = totalResult.data.text.match(/\d[\d,]*(?:\.\d{1,2})?/);
+      var scannedAmount = totalMatch ? Number(totalMatch[0].replace(/,/g, "")) : 0;
+      if (Number.isFinite(scannedAmount) && scannedAmount > 0) fields.amount = scannedAmount;
+      fillSaleFromScan(
+        (fields.slipNumber ? "No. " + fields.slipNumber + "\n" : "") +
+          (fields.date ? "Date " + fields.date + "\n" : "") +
+          (fields.clientName ? "From/To " + fields.clientName + "\n" : "") +
+          (fields.amount ? "TOTAL " + fields.amount : ""),
+        result.data.confidence
+      );
+    } catch (error) {
+      console.error("Could not scan the sale slip.", error);
+      document.getElementById("sale-scan-status").textContent =
+        "Could not read this photo. Check your internet connection and try a clearer, well-lit image, or enter the details manually.";
+    } finally {
+      if (worker) {
+        try {
+          await worker.terminate();
+        } catch (error) {
+          console.error("Could not stop the sale-slip OCR worker.", error);
+        }
+      }
+      scanButton.disabled = false;
+      if (pageScanButton) pageScanButton.disabled = false;
+    }
+  }
+
   function fillOutstandingSalesSelect(select) {
     var selected = select.value;
     select.innerHTML = '<option value="">Choose an outstanding sale</option>';
@@ -354,7 +579,8 @@
       var actions = canEditData()
         ? '<td><button class="row-action danger editor-only" data-delete-sale="' + escapeHtml(sale.id) + '" type="button">Delete</button></td>'
         : "<td></td>";
-      return "<tr><td>" + escapeHtml(sale.date) + "</td><td>" + escapeHtml(clientName(sale.clientId)) + "</td><td>" +
+      return "<tr><td>" + escapeHtml(sale.date) + "</td><td>" + escapeHtml(sale.slipNumber || "—") + "</td><td>" +
+        escapeHtml(clientName(sale.clientId)) + "</td><td>" +
         escapeHtml(sale.description) + "</td><td>" + statusHtml(sale.status) + '</td><td class="numeric">' + money(sale.amount) +
         "</td>" + actions + "</tr>";
     }).join("");
@@ -702,19 +928,26 @@
   }
 
   function openSaleDialog() {
-    if (!requireEditAccess()) return;
+    if (!requireEditAccess()) return false;
     if (!state.clients.length) {
       alert("Add a client first, then you can record a sale.");
       openView("clients");
       openClientDialog();
-      return;
+      return false;
     }
     document.getElementById("sale-form").reset();
     document.getElementById("sale-date").value = today.toISOString().slice(0, 10);
     document.getElementById("sale-received").value = "0.00";
     document.getElementById("sale-error").textContent = "";
+    document.getElementById("sale-scan-status").textContent = "The photo is processed on this device. Review all fields before saving.";
     fillClientSelect(document.getElementById("sale-client"), false);
     document.getElementById("sale-dialog").showModal();
+    return true;
+  }
+
+  function startSaleSlipScan() {
+    if (!document.getElementById("sale-dialog").open && !openSaleDialog()) return;
+    document.getElementById("sale-slip-image").click();
   }
 
   function openClientDialog(client) {
@@ -816,12 +1049,13 @@
     var clientId = document.getElementById("report-client-filter").value;
     var sales = filteredSales(month, clientId);
     var payments = filteredPayments(month, clientId);
-    var rows = [["Date", "Client", "Description", "Status", "Sale amount", "Received", "Outstanding", "Notes"]];
+    var rows = [["Date", "Slip number", "Client", "Description", "Status", "Sale amount", "Received", "Outstanding", "Notes"]];
     sales.forEach(function (sale) {
-      rows.push([sale.date, clientName(sale.clientId), sale.description, statusLabel(sale.status), sale.amount, sale.received,
-        Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
+      rows.push([sale.date, sale.slipNumber || "", clientName(sale.clientId), sale.description, statusLabel(sale.status),
+        sale.amount, sale.received, Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
     });
-    rows.push([], ["Payments received (" + (month || "all months") + ")"], ["Payment date", "Client", "Description", "Status", "Sale amount", "Amount received", "Current outstanding", "Notes"]);
+    rows.push([], ["Payments received (" + (month || "all months") + ")"],
+      ["Payment date", "Slip number", "Client", "Description", "Status", "Sale amount", "Amount received", "Current outstanding", "Notes"]);
     var paymentTotal = 0;
     groupPayments(payments).forEach(function (group) {
       var sale = group.sales[0];
@@ -829,18 +1063,18 @@
         return sum + Math.max(0, Number(item.amount) - Number(item.received));
       }, 0);
       paymentTotal += group.amount;
-      rows.push([group.date || "Date not recorded", sale ? clientName(sale.clientId) : "Deleted client",
-        paymentDescription(group), "", "", group.amount,
+      rows.push([group.date || "Date not recorded", group.sales.length === 1 ? sale.slipNumber || "" : "",
+        sale ? clientName(sale.clientId) : "Deleted client", paymentDescription(group), "", "", group.amount,
         group.sales.length ? currentOutstanding : "", group.notes]);
     });
-    rows.push(["", "", "", "", "", "Total payments received", paymentTotal, ""]);
+    rows.push(["", "", "", "", "", "", "Total payments received", paymentTotal, ""]);
     var dueThroughMonth = outstanding(salesThroughMonth(month, clientId));
     rows.push([], ["Client breakdown (" + (month || "all months") + ")"],
       ["Client", "Transactions in period", "Sales", "Received", "Previous due", "Period due", "Overall due"]);
     clientBreakdownRows(month, clientId, sales).forEach(function (row) {
       rows.push([row.name, row.count, row.amount, row.received, row.previousDue, row.periodDue, row.overallDue]);
     });
-    rows.push(["", "", "", "", "", "Overall due through selected month", dueThroughMonth]);
+    rows.push(["", "", "", "", "", "", "Overall due through selected month", dueThroughMonth, ""]);
     return rows;
   }
 
@@ -867,10 +1101,10 @@
       ["Overall due through selected month", overallDue],
       ["Collection rate on selected-month sales", salesTotal > 0 ? (receivedAgainstSales / salesTotal * 100).toFixed(1) + "%" : "—"],
       [],
-      ["Record type", "Date", "Client", "Description", "Sale amount", "Payment received", "Current outstanding", "Notes"]
+      ["Record type", "Date", "Slip number", "Client", "Description", "Sale amount", "Payment received", "Current outstanding", "Notes"]
     ];
     sales.forEach(function (sale) {
-      rows.push(["Sale", sale.date, clientName(sale.clientId), sale.description, sale.amount, "",
+      rows.push(["Sale", sale.date, sale.slipNumber || "", clientName(sale.clientId), sale.description, sale.amount, "",
         Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
     });
     groupPayments(payments).forEach(function (group) {
@@ -878,8 +1112,8 @@
       var currentOutstanding = group.sales.reduce(function (sum, item) {
         return sum + Math.max(0, Number(item.amount) - Number(item.received));
       }, 0);
-      rows.push(["Payment", group.date || "Date not recorded", sale ? clientName(sale.clientId) : "Deleted client",
-        paymentDescription(group), "", group.amount,
+      rows.push(["Payment", group.date || "Date not recorded", group.sales.length === 1 ? sale.slipNumber || "" : "",
+        sale ? clientName(sale.clientId) : "Deleted client", paymentDescription(group), "", group.amount,
         group.sales.length ? currentOutstanding : "", group.notes]);
     });
     return rows;
@@ -893,6 +1127,22 @@
   });
   document.querySelectorAll("[data-open-sale]").forEach(function (button) {
     button.addEventListener("click", openSaleDialog);
+  });
+  document.getElementById("scan-sale-slip").addEventListener("click", startSaleSlipScan);
+  document.getElementById("sale-scan-button").addEventListener("click", function () {
+    document.getElementById("sale-slip-image").click();
+  });
+  document.getElementById("sale-slip-image").addEventListener("change", function () {
+    var file = this.files && this.files[0];
+    this.value = "";
+    if (!file) return;
+    if ((file.type && file.type.indexOf("image/") !== 0) || file.size > 15 * 1024 * 1024) {
+      document.getElementById("sale-scan-status").textContent =
+        "Choose an image file smaller than 15 MB, or enter the details manually.";
+      return;
+    }
+    if (!document.getElementById("sale-dialog").open && !openSaleDialog()) return;
+    recognizeSaleSlip(file);
   });
   document.querySelectorAll("[data-close-dialog]").forEach(function (button) {
     button.addEventListener("click", function () { button.closest("dialog").close(); });
@@ -942,6 +1192,7 @@
       id: saleId,
       clientId: document.getElementById("sale-client").value,
       date: document.getElementById("sale-date").value,
+      slipNumber: document.getElementById("sale-slip-number").value.trim(),
       amount: amount,
       received: received,
       status: status,
@@ -1136,18 +1387,18 @@
   });
   document.getElementById("payment-sale").addEventListener("change", updatePaymentAmountLimit);
   document.getElementById("export-all").addEventListener("click", function () {
-    var rows = [["Record type", "ID", "Client", "Date", "Name or description", "Phone", "Email", "Address", "Status", "Amount", "Received", "Outstanding", "Notes"]];
+    var rows = [["Record type", "ID", "Client", "Date", "Slip number", "Name or description", "Phone", "Email", "Address", "Status", "Amount", "Received", "Outstanding", "Notes"]];
     state.clients.forEach(function (client) {
-      rows.push(["Client", client.id, client.name, "", "", client.phone, client.email, client.address, "", "", "", "", client.notes]);
+      rows.push(["Client", client.id, client.name, "", "", "", client.phone, client.email, client.address, "", "", "", "", client.notes]);
     });
     state.sales.forEach(function (sale) {
-      rows.push(["Sale", sale.id, clientName(sale.clientId), sale.date, sale.description, "", "", "", statusLabel(sale.status),
-        sale.amount, sale.received, Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
+      rows.push(["Sale", sale.id, clientName(sale.clientId), sale.date, sale.slipNumber || "", sale.description, "", "", "",
+        statusLabel(sale.status), sale.amount, sale.received, Math.max(0, Number(sale.amount) - Number(sale.received)), sale.notes || ""]);
     });
     groupPayments(state.payments).forEach(function (group) {
       var sale = group.sales[0];
       rows.push(["Payment", group.id, sale ? clientName(sale.clientId) : "Deleted client", group.date || "",
-        paymentDescription(group), "", "", "", "", "", group.amount, "", group.notes]);
+        group.sales.length === 1 ? sale.slipNumber || "" : "", paymentDescription(group), "", "", "", "", "", group.amount, "", group.notes]);
     });
     downloadCsv("sales-data-backup.csv", rows);
   });
